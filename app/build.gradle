@@ -1,0 +1,36 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'org.zaoting.recorder'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'org.zaoting.recorder'
+        minSdk 29
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes.debug.applicationIdSuffix = '.debug'
+    if (System.getenv("ZAOTING_KEYSTORE") && System.getenv("ZAOTING_KEY_PASSWORD")) {
+        signingConfigs {
+            localRelease {
+                storeFile file(System.getenv("ZAOTING_KEYSTORE"))
+                storePassword System.getenv("ZAOTING_KEY_PASSWORD")
+                keyAlias "zaoting"
+                keyPassword System.getenv("ZAOTING_KEY_PASSWORD")
+            }
+        }
+        buildTypes.release.signingConfig = signingConfigs.localRelease
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}
