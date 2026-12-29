@@ -1,15 +1,30 @@
+# Local development environment
 /.local/
 /.gradle/
-**/build/
 /local.properties
 /.idea/
 *.iml
-*.keystore
-*.jks
+.DS_Store
+
+# Gradle and native build outputs
+**/build/
+**/.cxx/
+**/.externalNativeBuild/
+/dist/
 *.apk
 *.aab
-/dist/
+*.idsig
+
+# Local signing credentials and environment files
+*.keystore
+*.jks
 *.p12
 *.pfx
-*.idsig
-.DS_Store
+*.dpapi
+*.key
+key.properties
+keystore.properties
+signing.properties
+.env
+.env.*
+!.env.example
