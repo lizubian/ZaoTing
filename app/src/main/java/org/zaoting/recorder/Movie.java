@@ -6,7 +6,7 @@ import android.view.Surface;
 
 import java.io.*;
 import java.nio.*;
-import java.util.ArrayDeque;
+import java.util.*;
 
 /** Audio input comes from the mic thread, video from the GL thread. Access is serialized here. */
 final class Movie {
@@ -15,6 +15,9 @@ final class Movie {
     private static final long FRAME_US = 20000;
     private final Store store;
     final String type, place;
+    final boolean watermark;
+    private final String setup;
+    private final List<Long> marks = new ArrayList<>();
     long startTime;
     private long epoch;
     private final Signal.Events events = new Signal.Events();
@@ -25,8 +28,7 @@ final class Movie {
     private MediaMuxer mux;
     private File file;
     private long base, last, lastVideo, nextAudio, lastSpaceCheck;
-    private volatile int part;
-    int part() { return part; }
+    private int part;
     private boolean closed, hasVideo, hasAudio;
     private record Packet(int track, long pts, int flags, ByteBuffer bytes) {}
     private final ArrayDeque<Packet> pending = new ArrayDeque<>();
@@ -35,6 +37,21 @@ final class Movie {
         this.store = store;
         type = store.type();
         place = store.place();
+        watermark = !store.clean();
+        Signal.Options o = store.options();
+        setup = android.os.Build.MANUFACTURER+" "+android.os.Build.MODEL+" · 噪停记录 "+BuildConfig.VERSION_NAME
+            +" · "+TimeZone.getDefault().getID()+(store.prefs.getBoolean("front",false)?" · 前置":" · 后置")
+            +(watermark?" · 画面有水印":" · 无水印")+" · 录音增益（低频/全频）"+o.low()+"/"+o.full()
+            +" dB · 识别增益（低频/全频）"+o.detectLow()+"/"+o.detectFull()+" dB · 偏移 "+o.correction()
+            +" dB · 标记阈值（06–22/其余）"+store.prefs.getInt("day",55)+"/"+store.prefs.getInt("night",45)
+            +" dB · 最短 "+o.minMs()+" ms";
+    }
+
+    synchronized long mark() {
+        if (closed) return -1;
+        long ms = elapsedUs()/1000;
+        marks.add(ms);
+        return ms;
     }
 
     Surface open() throws IOException {
@@ -129,6 +146,8 @@ final class Movie {
         base = pts;
         hasVideo = hasAudio = false;
         file = new File(store.dir,startTime+"-"+part+".mp4");
+        if (file.exists() || new File(file+".json").exists())
+            file = new File(store.dir,startTime+"-"+part+"-"+UUID.randomUUID()+".mp4");
         mux = new MediaMuxer(file.getPath(),MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
         for (int i=0;i<2;i++) ids[i] = mux.addTrack(formats[i]);
         mux.start();
@@ -158,9 +177,12 @@ final class Movie {
             file.delete();
             return;
         }
+        List<Long> offsets = new ArrayList<>();
+        for (long ms:marks) if (ms>=base/1000 && ms<end/1000) offsets.add(ms-base/1000);
         Store.Clip clip = new Store.Clip(file,startTime+base/1000,(end-base)/1000,type,place,
-            part,events.clipped(base/1000,end/1000));
+            part,events.clipped(base/1000,end/1000),offsets,setup);
         clip.save();
+        Evidence.seal(clip);
     }
 
     synchronized boolean close() throws Exception {
@@ -176,7 +198,7 @@ final class Movie {
                 drain(audio,1,i >= 0);
             }
         } finally {
-            try { finishPart(last+FRAME_US); }
+            try { finishPart(Math.max(last+FRAME_US,marks.isEmpty()?0:marks.get(marks.size()-1)*1000+1000)); }
             finally {
                 if (video != null) video.release();
                 if (audio != null) audio.release();

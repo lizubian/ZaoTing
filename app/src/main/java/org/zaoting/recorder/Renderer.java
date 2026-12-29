@@ -11,7 +11,7 @@ import java.util.Locale;
 import static android.opengl.EGL14.*;
 import static android.opengl.GLES20.*;
 
-/** Camera OES texture -> cropped preview and portrait encoder with a premultiplied text overlay. */
+/** Camera OES texture -> portrait preview and portrait encoder with a premultiplied text overlay. */
 final class Renderer {
     private EGLDisplay display;
     private EGLContext context;
@@ -116,16 +116,18 @@ final class Renderer {
             long pts = movie.elapsedUs();
             current(encoder);
             drawCamera(Movie.WIDTH,Movie.HEIGHT);
-            long now = movie.startTime + pts/1000;
-            if (now-lastOverlay >= 100) {
-                overlay(movie,db,limit,now);
-                lastOverlay = now;
+            if (movie.watermark) {
+                long now = movie.startTime + pts/1000;
+                if (now-lastOverlay >= 100) {
+                    overlay(movie,db,limit,now);
+                    lastOverlay = now;
+                }
+                glViewport(0,Movie.HEIGHT-bitmap.getHeight(),bitmap.getWidth(),bitmap.getHeight());
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+                draw(textProgram,GL_TEXTURE_2D,textures[1],textUV);
+                glDisable(GL_BLEND);
             }
-            glViewport(0,Movie.HEIGHT-bitmap.getHeight(),bitmap.getWidth(),bitmap.getHeight());
-            glEnable(GL_BLEND);
-            glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
-            draw(textProgram,GL_TEXTURE_2D,textures[1],textUV);
-            glDisable(GL_BLEND);
             EGLExt.eglPresentationTimeANDROID(display,encoder,pts*1000);
             check(eglSwapBuffers(display,encoder));
             movie.onFrame();
@@ -141,8 +143,8 @@ final class Renderer {
     private void overlay(Movie movie, double db, int limit, long now) {
         bitmap.eraseColor(Color.TRANSPARENT);
         paint.setColor(db >= limit ? 0xffff4b56 : Color.WHITE);
-        String level = String.format(Locale.CHINA,"实时估算: %.1f dB(A)",db);
-        if (db >= limit) level += String.format(Locale.CHINA,"  超出 %.1f dB",db-limit);
+        String level = String.format(Locale.CHINA,"实时估算: %.1f dB",db);
+        if (db >= limit) level += String.format(Locale.CHINA,"  高于标记值 %.1f dB",db-limit);
         canvas.drawText(level,697,46,paint);
         paint.setColor(Color.WHITE);
         canvas.drawText("录制时间: "+Store.stamp(now),697,89,paint);

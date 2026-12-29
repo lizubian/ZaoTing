@@ -12,12 +12,12 @@ final class Tuning extends Ui {
     Tuning(MainActivity a) { super(a); }
 
     void show(Runnable saved) {
-        Sheet sheet=new Sheet("🎚️ 录音灵敏度与放大设置");
+        Sheet sheet=new Sheet("录音与自动标记");
         LinearLayout p=sheet.panel;
-        group(p,"① 录制放大","改变写入文件的声音。增益过高可能产生失真，0 dB 保持原始增益。");
+        group(p,"① 录制放大","只在水印模式生效，改变写入文件的声音。增益过高可能产生失真，0 dB 保持原始增益。");
         slider(p,"low","低频放大",0,40,0,"dB");
         slider(p,"full","全频放大",0,30,0,"dB");
-        group(p,"② 判断线放大","只影响噪点识别、读数和水印。需要保留校准读数时，请保持两项为 0 dB。");
+        group(p,"② 识别增益","只影响噪点识别、读数和水印。需要保留校准读数时，请保持两项为 0 dB。");
         slider(p,"detectLow","低频放大",0,40,0,"dB");
         slider(p,"detectFull","全频放大",0,30,0,"dB");
         group(p,"③ 短促噪音灵敏度","设置声音连续超过阈值的最短时间。数值越小，越容易标记短促声响。");
@@ -26,7 +26,7 @@ final class Tuning extends Ui {
         slider(p,"day","昼间 6–22 时",20,110,55,"dB");
         slider(p,"night","夜间 22–6 时",20,110,45,"dB");
         slider(p,"correction","校准偏移",-40,40,0,"dB");
-        put(p,button("保存设置",ORANGE,WHITE,0,15,()->{
+        put(p,button("保存设置",DARK,WHITE,0,15,()->{
             SharedPreferences.Editor e=store.prefs.edit();
             controls.forEach((key,view)->e.putInt(key,view.getProgress()));
             e.apply();

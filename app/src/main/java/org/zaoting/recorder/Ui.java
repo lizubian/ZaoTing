@@ -11,9 +11,9 @@ import android.widget.*;
 import static android.view.ViewGroup.LayoutParams.*;
 
 class Ui {
-    static final int WHITE=0xffffffff, INK=0xff1c2636, MUTED=0xff9ba9b9, DARK=0xff1d272d,
-        PANEL=0xff2e3643, CYAN=0xff00bbce, BLUE=0xff1e91ff, RED=0xffff4558,
-        GREEN=0xff2bd675, ORANGE=0xffffa600, GRAY=0xffedf0f4, TEAL=0xff52d6ca;
+    static final int WHITE=0xffffffff, PAPER=0xfff5f6f0, INK=0xff162f2b, MUTED=0xff5c706b, DARK=0xff103d37,
+        PANEL=0xff204b44, LIME=0xffd0f48b, BLUE=0xff126353, RED=0xffb73c30, LINE=0xffdee6df,
+        GREEN=0xff166758, ORANGE=0xff99501c, GRAY=0xffedf1eb, MINT=0xffdff0e4, TEAL=0xff8edad1;
     static final int FILL=MATCH_PARENT, WRAP=WRAP_CONTENT;
     final MainActivity a;
     final Store store;
@@ -72,7 +72,7 @@ class Ui {
     }
     TextView button(String s,int color,int ink,int stroke,int sp,Runnable event) {
         TextView t = center(s,sp,ink,false);
-        t.setBackground(bg(color,6,stroke));
+        t.setBackground(bg(color,13,stroke));
         t.setSingleLine();
         t.setAutoSizeTextTypeUniformWithConfiguration(10,sp,1,TypedValue.COMPLEX_UNIT_SP);
         t.setContentDescription(s);
@@ -103,37 +103,87 @@ class Ui {
     }
     LinearLayout header(String title, boolean back) {
         LinearLayout bar = row();
-        bar.setBackgroundColor(CYAN);
-        TextView arrow = add(bar,center(back?"〈":"",21,INK,false),48,44,0,0,0);
         if (back) {
-            arrow.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-            arrow.setPadding(0,0,dp(7),0);
+            View arrow=add(bar,icon("back",INK),48,48,0,0,0);
             arrow.setContentDescription("返回");
             click(arrow,a::back);
         }
-        flex(bar,center(title,17,0xff06131d,false),44,0);
-        add(bar,new View(a),48,44,0,0,0);
+        flex(bar,center(title,18,INK,true),52,0);
+        if (back) add(bar,new View(a),48,44,0,0,0);
         return bar;
     }
     void divider(LinearLayout p,int top) {
         View v = put(p,new View(a),1,top);
-        v.setBackgroundColor(0xffebedf0);
+        v.setBackgroundColor(LINE);
+    }
+
+    boolean wide() { return a.getResources().getConfiguration().screenWidthDp>=650; }
+    int gutter() {
+        int width=a.getResources().getConfiguration().screenWidthDp;
+        return wide()?Math.max(32,(width-960)/2):18;
+    }
+    LinearLayout card(LinearLayout parent,int margin) {
+        LinearLayout box=put(parent,col(),WRAP,margin);
+        box.setBackground(bg(WHITE,20,LINE));
+        pad(box,16,15);
+        return box;
+    }
+    TextView body(LinearLayout p,String s) {
+        TextView t=put(p,text(s,14,MUTED,false),WRAP,7);
+        t.setLineSpacing(dp(4),1.05f);
+        return t;
+    }
+    TextView heading(LinearLayout p,String s) {
+        return put(p,text(s,18,INK,true),WRAP,23);
+    }
+    View icon(String name,int color) { return new Art.Icon(a,name,color); }
+    EditText field(LinearLayout p,String label,String value,String hint,int lines,int max) {
+        put(p,text(label,13,INK,true),WRAP,14);
+        EditText f=put(p,new EditText(a),WRAP,6);
+        f.setTextSize(15);
+        f.setTextColor(INK);
+        f.setHintTextColor(MUTED);
+        f.setBackground(bg(PAPER,11,LINE));
+        pad(f,12,11);
+        f.setSingleLine(lines==1);
+        f.setMinLines(lines);
+        f.setGravity(Gravity.TOP|Gravity.START);
+        f.setFilters(new InputFilter[]{new InputFilter.LengthFilter(max)});
+        f.setHint(hint);
+        f.setContentDescription(label);
+        f.setText(value);
+        return f;
+    }
+    void open(String url) {
+        try { a.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse(url))); }
+        catch (android.content.ActivityNotFoundException e) { copy(url); }
+    }
+    void copy(String content) {
+        android.content.ClipData data=android.content.ClipData.newPlainText("噪停记录",content);
+        if (android.os.Build.VERSION.SDK_INT>=33) {
+            android.os.PersistableBundle bundle=new android.os.PersistableBundle();
+            bundle.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true);
+            data.getDescription().setExtras(bundle);
+        }
+        a.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(data);
+        toast("已复制到剪贴板");
     }
 
     class Sheet {
         final Dialog dialog = new Dialog(a);
         final LinearLayout panel = col();
+        final TextView close;
         Sheet(String title) {
             dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
             dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             ScrollView scroll = new ScrollView(a);
-            scroll.setBackground(bg(WHITE,13,0));
+            scroll.setBackground(bg(WHITE,22,0));
             scroll.setClipToOutline(true);
-            pad(panel,15,15);
+            pad(panel,19,17);
             scroll.addView(panel);
             LinearLayout top = put(panel,row(),34,0);
-            flex(top,text(title,15,INK,true),FILL,0);
-            TextView close = add(top,center("×",26,MUTED,false),32,FILL,0,0,0);
+            flex(top,text(title,17,INK,true),FILL,0);
+            close = add(top,center("×",26,MUTED,false),32,FILL,0,0,0);
             close.setContentDescription("关闭");
             click(close,dialog::dismiss);
             divider(panel,4);
@@ -142,7 +192,7 @@ class Ui {
         void show() {
             dialog.show();
             Window w = dialog.getWindow();
-            w.setLayout(Math.min(dp(480),(int)(a.getResources().getDisplayMetrics().widthPixels*.89f)),WRAP);
+            w.setLayout(Math.min(dp(590),(int)(a.getResources().getDisplayMetrics().widthPixels*.89f)),WRAP);
             w.setDimAmount(.62f);
         }
     }

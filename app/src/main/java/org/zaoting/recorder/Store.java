@@ -34,8 +34,10 @@ final class Store {
         return hour >= 6 && hour < 22 ? prefs.getInt("day",55) : prefs.getInt("night",45);
     }
 
+    boolean clean() { return prefs.getBoolean("clean",true); }
+
     Signal.Options options() {
-        return new Signal.Options(prefs.getInt("low",0), prefs.getInt("full",0),
+        return new Signal.Options(clean()?0:prefs.getInt("low",0), clean()?0:prefs.getInt("full",0),
             prefs.getInt("detectLow",0), prefs.getInt("detectFull",0),
             prefs.getInt("minMs",10), prefs.getInt("correction",0));
     }
@@ -51,10 +53,12 @@ final class Store {
     }
 
     record Clip(File file, long start, long length, String type, String place,
-                int part, List<Signal.Event> events) {
+                int part, List<Signal.Event> events, List<Long> marks, String setup) {
         File meta() { return new File(file.getPath() + ".json"); }
-        boolean delete() {
+        File baseline() { return new File(file.getPath()+".sha256"); }
+        private boolean delete() {
             if (file.exists() && !file.delete()) return false;
+            new AtomicFile(baseline()).delete();
             return !meta().exists() || meta().delete();
         }
 
@@ -63,7 +67,8 @@ final class Store {
             for (Signal.Event e : events)
                 rows.put(new JSONArray().put(e.from()).put(e.to()).put(e.peak()));
             JSONObject json = new JSONObject().put("time",start).put("length",length)
-                .put("type",type).put("location",place).put("part",part).put("events",rows);
+                .put("type",type).put("location",place).put("part",part).put("events",rows)
+                .put("marks",new JSONArray(marks)).put("setup",setup);
             AtomicFile out = new AtomicFile(meta());
             FileOutputStream stream = out.startWrite();
             try {
@@ -84,9 +89,12 @@ final class Store {
                 JSONArray row = rows.getJSONArray(i);
                 events.add(new Signal.Event(row.getLong(0), row.getLong(1), row.getDouble(2)));
             }
+            ArrayList<Long> marks = new ArrayList<>();
+            JSONArray manual = j.optJSONArray("marks");
+            if (manual!=null) for (int i=0;i<manual.length();i++) marks.add(manual.getLong(i));
             return new Clip(new File(path.substring(0,path.length()-5)), j.getLong("time"),
                 j.getLong("length"), j.getString("type"), j.getString("location"),
-                j.getInt("part"),events);
+                j.getInt("part"),events,marks,j.optString("setup","旧版录制，未记录具体参数"));
         }
     }
 
@@ -106,6 +114,22 @@ final class Store {
     // Space available right now, without asking Android to evict another app's caches.
     long availableBytes() { return new android.os.StatFs(dir.getPath()).getAvailableBytes(); }
 
+    boolean locked(Clip c) {
+        return prefs.getBoolean("lock:"+c.file.getName(),!c.marks.isEmpty());
+    }
+    void lock(Clip c,boolean on) {
+        synchronized (Store.class) {
+            prefs.edit().putBoolean("lock:"+c.file.getName(),on).apply();
+        }
+    }
+    boolean remove(Clip c) {
+        synchronized (Store.class) {
+            if (locked(c) || !c.delete()) return false;
+            prefs.edit().remove("lock:"+c.file.getName()).apply();
+            return true;
+        }
+    }
+
     // Opt-in only. Files exported to MediaStore are never removed.
     boolean enoughSpace() {
         if (availableBytes() > RESERVE) return true;
@@ -113,7 +137,7 @@ final class Store {
         List<Clip> clips = list();
         Collections.reverse(clips);
         for (Clip c : clips) {
-            if (c.events.isEmpty() && c.delete() && availableBytes() > RESERVE) return true;
+            if (c.events.isEmpty() && c.marks.isEmpty() && remove(c) && availableBytes() > RESERVE) return true;
         }
         return availableBytes() > RESERVE;
     }

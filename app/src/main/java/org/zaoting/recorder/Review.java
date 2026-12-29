@@ -14,10 +14,10 @@ import java.util.concurrent.*;
 final class Review extends Ui {
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor();
     private final ScrollView scroll;
-    private final LinearLayout list;
+    private final LinearLayout list,player;
     private final FrameLayout pane;
     private final VideoView video;
-    private final TextView placeholder, stamp, time, progress;
+    private final TextView stamp, time, progress;
     private TextView play;
     private final Timeline timeline;
     private Store.Clip current;
@@ -28,22 +28,21 @@ final class Review extends Ui {
         super(a);
 
         scroll=sc;
+        player=put(p,col(),WRAP,0);
+        p=player;
+        player.setVisibility(View.GONE);
         pane=put(p,new FrameLayout(a),145,20);
-        android.graphics.drawable.GradientDrawable background=bg(PANEL,7,0);
-        background.setStroke(dp(1),0xff626b78,dp(4),dp(3));
-        pane.setBackground(background);
+        pane.setBackground(bg(DARK,15,0));
         video=new VideoView(a);
         pane.addView(video,new FrameLayout.LayoutParams(FILL,FILL,Gravity.CENTER));
         video.setVisibility(View.GONE);
-        placeholder=center("🎬  点历史记录里的“▶️ 查看”加载一段录制内容",12,0xffd1d7e3,false);
-        pane.addView(placeholder,new FrameLayout.LayoutParams(FILL,FILL));
         stamp=put(p,center("",11,MUTED,false),25,0);
         stamp.setVisibility(View.GONE);
         LinearLayout controls=put(p,col(),WRAP,10);
         controls.setBackground(bg(PANEL,7,0));
         pad(controls,9,4);
         timeline=put(controls,new Timeline(a),32,0);
-        timeline.setContentDescription("播放进度，红线为噪点");
+        timeline.setContentDescription("播放进度，橙线为自动标记，浅绿为手动标记");
         time=put(controls,center("00:00 / 00:00",12,0xffd2d9e6,false),22,0);
         timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar bar,int value,boolean user) {
@@ -56,7 +55,7 @@ final class Review extends Ui {
             }
         });
         LinearLayout r=put(p,row(),48,13);
-        play=flex(r,button("▶️ 播放",BLUE,Color.BLACK,WHITE,18,()->{
+        play=flex(r,button("播放",DARK,WHITE,0,15,()->{
             if (!chosen() || !ready) return;
             if (CaptureService.activeReading!=null) {toast("请先停止录制，避免回放声音被录入");return;}
             if (video.isPlaying()) video.pause();
@@ -64,21 +63,21 @@ final class Review extends Ui {
                 if (video.getCurrentPosition()>=video.getDuration()-100) video.seekTo(0);
                 video.start();
             }
-            play.setText(video.isPlaying()?"⏸️ 暂停":"▶️ 播放");
+            play.setText(video.isPlaying()?"暂停":"播放");
         }),FILL,0);
-        flex(r,button("📥 下载",ORANGE,Color.BLACK,WHITE,18,()->{
+        flex(r,button("存相册",MINT,DARK,0,15,()->{
             if (chosen()) export(current,Collections.singletonList(null));
         }),FILL,8);
-        put(p,button("✂️ 导出本次录制片段",PANEL,ORANGE,ORANGE,14,()->{
+        flex(r,button("导出片段",MINT,DARK,0,14,()->{
             if (chosen()) cuts(current);
-        }),40,10);
-        progress=put(p,center("",12,ORANGE,false),WRAP,10);
+        }),FILL,8);
+        put(p,button("收起播放器",WHITE,DARK,LINE,14,this::unload),44,8);
+        LinearLayout parent=(LinearLayout)player.getParent();
+        progress=put(parent,center("",12,ORANGE,false),WRAP,10);
         pad(progress,7,8);
-        progress.setBackground(bg(0xff39382b,6,0));
+        progress.setBackground(bg(0xffffead2,6,0));
         progress.setVisibility(View.GONE);
-        list=put(p,col(),WRAP,14);
-        list.setBackground(bg(PANEL,8,0));
-        pad(list,12,12);
+        list=put(parent,col(),WRAP,0);
     }
 
     void resume() {
@@ -93,7 +92,13 @@ final class Review extends Ui {
         video.stopPlayback();
         ready=false;
     }
+    boolean closePlayer() {
+        if (current==null) return false;
+        unload();
+        return true;
+    }
     void unload() {
+        player.setVisibility(View.GONE);
         current=null;
         timeline.clip=null;
         ready=false;
@@ -101,9 +106,8 @@ final class Review extends Ui {
         video.setVisibility(View.GONE);
         pane.getLayoutParams().height=dp(145);
         pane.requestLayout();
-        placeholder.setVisibility(View.VISIBLE);
         stamp.setVisibility(View.GONE);
-        play.setText("▶️ 播放");
+        play.setText("播放");
         timeline.setProgress(0);
         timeline.invalidate();
         time.setText("00:00 / 00:00");
@@ -121,21 +125,21 @@ final class Review extends Ui {
     }
     private boolean chosen() {
         if (current!=null && current.file().exists()) return true;
-        toast("请先在录制历史中点击“查看”");
+        toast("请先选择原片");
         history();
         return false;
     }
     void history() { scroll.post(()->scroll.smoothScrollTo(0,list.getTop())); }
 
-    private void load(Store.Clip c,int at,boolean autoPlay) {
+    void load(Store.Clip c,int at,boolean autoPlay) {
         if (CaptureService.activeReading!=null) {toast("请先停止录制再回放");return;}
         if (!c.file().exists()) { toast("文件已不存在"); refresh(); return; }
         unload();
+        player.setVisibility(View.VISIBLE);
         current=c;
         resumeAt=at;
         timeline.clip=c;
-        placeholder.setVisibility(View.GONE);
-        stamp.setText(Store.stamp(c.start())+"  (第 "+c.part()+" 段)  ·  "+c.events().size()+" 个噪点");
+        stamp.setText(Store.stamp(c.start())+"  ·  第 "+c.part()+" 段  ·  "+c.marks().size()+" 处手动  /  "+c.events().size()+" 处自动");
         stamp.setVisibility(View.VISIBLE);
         pane.getLayoutParams().height=Math.min(dp(600),Math.round(
             a.getResources().getDisplayMetrics().heightPixels*.56f));
@@ -146,46 +150,108 @@ final class Review extends Ui {
             ready=true;
             timeline.setMax(Math.max(1,video.getDuration()));
             mp.seekTo(Math.max(0,at),MediaPlayer.SEEK_CLOSEST);
-            if (autoPlay) video.start();
-            play.setText(autoPlay?"⏸️ 暂停":"▶️ 播放");
+            if (autoPlay && CaptureService.activeReading==null) video.start();
+            play.setText(autoPlay?"暂停":"播放");
         });
-        video.setOnCompletionListener(mp->play.setText("▶️ 播放"));
+        video.setOnCompletionListener(mp->play.setText("播放"));
         video.setOnErrorListener((mp,what,extra)->{toast("播放失败，请检查录制文件");unload();return true;});
         video.setVideoPath(c.file().getAbsolutePath());
-        scroll.post(()->scroll.smoothScrollTo(0,pane.getTop()-dp(5)));
+        scroll.post(()->scroll.smoothScrollTo(0,0));
     }
 
+    private int filter;
     void refresh() {
         list.removeAllViews();
-        put(list,text("📋 录制历史记录",15,WHITE,true),26,0);
-        List<Store.Clip> recordings=store.list();
-        if (recordings.isEmpty())
-            put(list,center("暂无录制记录，停止录制后会显示在这里",12,MUTED,false),68,4);
-        int n=recordings.size();
-        for (Store.Clip c:recordings.subList(0,Math.min(shown,recordings.size()))) {
-            LinearLayout card=put(list,col(),WRAP,10);
-            card.setBackground(bg(DARK,7,0));
-            pad(card,10,10);
-            LinearLayout row=put(card,row(),22,0);
-            flex(row,text("记录 #"+n--+" [已结束]",13,ORANGE,true),FILL,0);
-            add(row,text(Store.stamp(c.start()),11,MUTED,false),WRAP,FILL,0,0,0);
-            put(card,text("⏱ 录制时长："+Store.duration(c.length())+"   ·   "+c.type()+"   ·   "+
-                c.events().size()+" 个噪点\n📍 位置："+(c.place().isEmpty()?"（未记录地址）":c.place()),12,0xffccd4de,false),WRAP,5);
-            LinearLayout actions=put(card,row(),49,10);
-            flex(actions,button("▶️查看",BLUE,Color.BLACK,WHITE,16,()->load(c,0,false)),FILL,0);
-            flex(actions,button("📥下载",ORANGE,Color.BLACK,WHITE,16,
-                ()->export(c,Collections.singletonList(null))),FILL,5);
-            flex(actions,button("✂️切片",0xffedcd68,Color.BLACK,WHITE,16,()->cuts(c)),FILL,5);
-            flex(actions,button("🗑️删除",RED,Color.BLACK,WHITE,16,()->{
-                if (writing) {toast("正在导出，请稍候");return;}
-                confirm("删除这段录制？",Store.stamp(c.start())+"\n本机原片和噪点标记会被永久删除。已导出的文件不受影响。","删除",()->{
-                    if (current!=null && current.file().equals(c.file())) unload();
-                    toast(c.delete()?"已删除":"删除失败");
-                    refresh();
-                });
-            }),FILL,5);
+        List<Journal.Entry> all=Journal.all(store);
+        LinearLayout tabs=put(list,row(),44,8);
+        String[] titles={"全部","原片","手记","已锁定"};
+        for (int i=0;i<titles.length;i++) {
+            int k=i;
+            flex(tabs,button(titles[i],k==filter?DARK:WHITE,k==filter?WHITE:MUTED,0,14,()->{
+                filter=k;
+                shown=12;
+                refresh();
+            }),FILL,i==0?0:6);
         }
-        if (recordings.size()>shown) put(list,button("加载更多",DARK,WHITE,0,14,()->{shown+=12;refresh();}),43,12);
+        all.removeIf(item->switch(filter) {
+            case 1 -> item.clip()==null;
+            case 2 -> item.note()==null;
+            case 3 -> item.clip()==null || !store.locked(item.clip());
+            default -> false;
+        });
+        if (all.isEmpty()) {
+            LinearLayout box=card(list,16);
+            put(box,text("这里还没有记录",17,INK,true),WRAP,0);
+            body(box,"完成录制、补记事件或记录沟通后，可以在这里查找和整理材料。");
+            put(box,button("去记录",MINT,DARK,0,15,()->a.go(0)),46,14);
+        }
+        String day="";
+        for (Journal.Entry e:all.subList(0,Math.min(shown,all.size()))) {
+            String date=Store.stamp(e.time()).substring(0,10);
+            if (!date.equals(day)) {
+                day=date;
+                heading(list,day);
+            }
+            LinearLayout card=card(list,10);
+            LinearLayout line=put(card,row(),WRAP,0);
+            Store.Clip c=e.clip();
+            add(line,icon(c!=null?"film":e.note().kind().equals(Journal.CONTACT)?"chat":"edit",GREEN),24,26,0,0,0);
+            flex(line,text(e.title(),15,INK,true),WRAP,9);
+            add(line,text(Store.clock(e.time()),13,MUTED,false),WRAP,WRAP,0,0,5);
+            if (c==null) {
+                TextView details=body(card,e.detail()+(e.note().result().isEmpty()?"":"\n"+e.note().result()));
+                details.setMaxLines(5);
+                details.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                put(card,text("查看或编辑手记   ›",13,GREEN,true),WRAP,10);
+                click(card,()->new Notebook(a).edit(e.note().kind(),e.note(),this::refresh));
+                continue;
+            }
+            boolean locked=store.locked(c);
+            body(card,(locked?"已锁定   ·   ":"")+e.detail());
+            LinearLayout actions=put(card,row(),44,13);
+            flex(actions,button("回放",DARK,WHITE,0,14,()->load(c,0,false)),FILL,0);
+            flex(actions,button("片段",MINT,DARK,0,14,()->cuts(c)),FILL,6);
+            flex(actions,button(locked?"解锁":"锁定",GRAY,DARK,0,14,()->{
+                if (locked) confirm("解除原片锁定？","解锁后可手动删除此原片。","解锁",()->{store.lock(c,false);refresh();});
+                else {store.lock(c,true);refresh();}
+            }),FILL,6);
+            flex(actions,button("更多",GRAY,DARK,0,14,()->more(c)),FILL,6);
+        }
+        if (all.size()>shown) put(list,button("加载更多",DARK,WHITE,0,14,()->{shown+=12;refresh();}),46,12);
+    }
+
+    private void more(Store.Clip c) {
+        Sheet sheet=new Sheet("原片详情");
+        LinearLayout box=sheet.panel;
+        body(box,c.file().getName()+"\n"+c.setup());
+        body(box,"文件指纹仅用于核对字节。旧原片首次核对会建立当前指纹，不证明录制时间、声源或内容真实。");
+        TextView check=body(box,"");
+        check.setTextIsSelectable(true);
+        put(box,button("核对 SHA-256 指纹",DARK,WHITE,0,14,()->{
+            check.setText("正在读取原片…");
+            Evidence.IO.execute(()->{
+                try {
+                    Evidence.Check result=Evidence.check(c,null,false);
+                    a.runOnUiThread(()->check.setText((result.first()?"已建立指纹":"与已存指纹一致")+"\n"+result.origin()+"\n"+result.digest()));
+                } catch (Exception ex) {
+                    a.runOnUiThread(()->check.setText("核对失败 · "+ex.getMessage()));
+                }
+            });
+        }),46,11);
+        put(box,button("完整复制到相册",MINT,DARK,0,14,()->{
+            sheet.dialog.dismiss();
+            export(c,Collections.singletonList(null));
+        }),46,9);
+        if (!store.locked(c)) put(box,button("删除原片",WHITE,RED,LINE,14,()->{
+            if (writing) {toast("正在导出，请稍候");return;}
+            confirm("删除这段录制？",Store.stamp(c.start())+"\n本机原片及标记将永久删除，已导出的文件不受影响。","删除",()->{
+                sheet.dialog.dismiss();
+                if (current!=null && current.file().equals(c.file())) unload();
+                toast(store.remove(c)?"已删除":"删除失败，请确认是否已锁定");
+                refresh();
+            });
+        }),44,9);
+        sheet.show();
     }
 
     private void export(Store.Clip clip,List<Exports.Range> ranges) {
@@ -211,11 +277,26 @@ final class Review extends Ui {
     }
 
     private void cuts(Store.Clip c) {
-        if (ready && video.isPlaying()) { video.pause();play.setText("▶️ 播放"); }
-        Sheet sheet=new Sheet("✂️ 噪点微剪辑分段导出");
+        if (ready && video.isPlaying()) { video.pause();play.setText("播放"); }
+        Sheet sheet=new Sheet("定位与导出片段");
         LinearLayout p=sheet.panel;
         put(p,text("导出目标："+Store.stamp(c.start()),12,0xff818e9c,false),WRAP,10);
-        put(p,text("方式一：按突发噪点聚合点选择导出",13,0xff556274,false),WRAP,10);
+        body(p,"剪辑副本将存入相册，原片不变。自动标记只是设备估算。");
+        if (!c.marks().isEmpty()) {
+            heading(p,"手动标记");
+            for (long ms:c.marks()) {
+                LinearLayout line=put(p,row(),44,8);
+                flex(line,button("定位  "+Store.duration(ms),MINT,DARK,0,14,()->{
+                    sheet.dialog.dismiss();
+                    load(c,(int)Math.max(0,ms-3000),true);
+                }),FILL,0);
+                flex(line,button("导出前后各 10 秒",GREEN,WHITE,0,14,()->{
+                    sheet.dialog.dismiss();
+                    export(c,Collections.singletonList(new Exports.Range(Math.max(0,ms-10000),Math.min(c.length(),ms+10000))));
+                }),FILL,6);
+            }
+        }
+        heading(p,"自动标记");
         if (c.events().isEmpty()) {
             put(p,text("未标记噪点，可在下方自定义时间段。",12,0xff8896a6,false),WRAP,8);
         } else {
@@ -246,7 +327,7 @@ final class Review extends Ui {
                 b.setChecked(true);
                 checks.add(b);
                 b.setOnCheckedChangeListener((v,on)->update.run());
-                add(line,button("🎯 定位",BLUE,INK,WHITE,15,()->{
+                add(line,button("定位",BLUE,WHITE,WHITE,15,()->{
                     sheet.dialog.dismiss();load(c,(int)e.from(),true);
                 }),75,44,0,0,4);
             }
@@ -254,7 +335,7 @@ final class Review extends Ui {
             put(p,chosen,43,10);
         }
         divider(p,14);
-        put(p,text("方式二：自定义时间段导出",13,0xff556274,false),WRAP,12);
+        put(p,text("自定义时间段导出",13,0xff556274,false),WRAP,12);
         LinearLayout box=put(p,col(),WRAP,6);
         box.setBackground(bg(GRAY,6,0));
         pad(box,10,9);
@@ -318,11 +399,17 @@ final class Review extends Ui {
             paint.setColor(BLUE);
             c.drawRect(0,h*.24f,x,h*.76f,paint);
             if (clip==null) return;
-            paint.setColor(RED);
+            paint.setColor(0xffff9866);
             paint.setStrokeWidth(3);
             for (Signal.Event e:clip.events()) {
                 float mark=w*(float)e.from()/clip.length();
                 c.drawLine(mark,h*.23f,mark,h*.77f,paint);
+            }
+            paint.setColor(LIME);
+            paint.setStrokeWidth(6);
+            for (long ms:clip.marks()) {
+                float mark=w*(float)ms/clip.length();
+                c.drawLine(mark,h*.1f,mark,h*.9f,paint);
             }
             paint.setColor(WHITE);
             c.drawLine(x,h*.21f,x,h*.79f,paint);

@@ -37,8 +37,11 @@ try {
     & .\gradlew.bat --console=plain testDebugUnitTest lintDebug assembleRelease
     if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
     New-Item -ItemType Directory -Path 'dist' -Force | Out-Null
-    Copy-Item -LiteralPath 'app\build\outputs\apk\release\app-release.apk' -Destination 'dist\ZaoTing-1.0.0.apk'
-    Get-FileHash -LiteralPath 'dist\ZaoTing-1.0.0.apk' -Algorithm SHA256
+    $version = (Get-Content 'app\build\outputs\apk\release\output-metadata.json' -Raw | ConvertFrom-Json).elements[0].versionName
+    if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid release version' }
+    $apk = "dist\ZaoTing-$version.apk"
+    Copy-Item -LiteralPath 'app\build\outputs\apk\release\app-release.apk' -Destination $apk
+    Get-FileHash -LiteralPath $apk -Algorithm SHA256
 } finally {
     $env:JAVA_HOME = $oldJava
     $env:ZAOTING_KEYSTORE = $oldKey

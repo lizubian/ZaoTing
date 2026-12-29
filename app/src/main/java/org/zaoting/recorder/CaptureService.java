@@ -39,8 +39,11 @@ public final class CaptureService extends Service {
     volatile Signal.Reading reading = Signal.Reading.EMPTY;
     volatile boolean front, cameraReady, audioReady, busy;
     volatile String error;
-    volatile int revision;
 
+    long mark() {
+        Movie current = movie;
+        return current==null ? -1 : current.mark();
+    }
     boolean recording() { return movie != null; }
     long elapsed() {
         Movie m = movie;
@@ -117,7 +120,12 @@ public final class CaptureService extends Service {
         }
         CameraCharacteristics c = manager.getCameraCharacteristics(id);
         front = Objects.equals(c.get(CameraCharacteristics.LENS_FACING),CameraCharacteristics.LENS_FACING_FRONT);
-        int rotation = c.get(CameraCharacteristics.SENSOR_ORIENTATION);
+        // Natural-landscape tablets can report a rotated display even in portrait.
+        android.hardware.display.DisplayManager displays=getSystemService(android.hardware.display.DisplayManager.class);
+        android.view.Display display=displays.getDisplay(android.view.Display.DEFAULT_DISPLAY);
+        int degrees=display==null?0:display.getRotation()*90;
+        int rotation = (c.get(CameraCharacteristics.SENSOR_ORIENTATION)+(front?degrees:-degrees)+360)%360;
+        store.prefs.edit().putBoolean("front",front).apply();
         Size[] sizes = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP).getOutputSizes(SurfaceTexture.class);
         Size size = Arrays.stream(sizes).min(Comparator.comparingInt(s ->
             Math.abs(s.getWidth()-1280) + Math.abs(s.getHeight()-720)))
@@ -126,9 +134,7 @@ public final class CaptureService extends Service {
             if (destroyed || failed || generation != token) return;
             try {
                 Movie current = movie;
-                int part = current == null ? 0 : current.part();
                 renderer.render(current,reading.db(),threshold);
-                if (part > 0 && current.part() != part) revision++;
                 cameraReady = true;
             } catch (Exception ex) { fail("画面处理失败",ex); }
         });
@@ -190,10 +196,10 @@ public final class CaptureService extends Service {
                 }
                 if (destroyed) break;
                 if (tick++ % 50 == 0) threshold = store.limit(System.currentTimeMillis());
+                Movie current = movie;
                 if (active != options) { active = options; signal = new Signal(active); }
                 reading = signal.process(pcm);
                 audioReady = true;
-                Movie current = movie;
                 if (current != null) {
                     current.onAudio(pcm,reading,threshold);
                     if (movie == current) activeReading = reading;
@@ -236,7 +242,7 @@ public final class CaptureService extends Service {
         PendingIntent stop = PendingIntent.getService(this,1,new Intent(this,CaptureService.class).setAction(STOP),
             PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this,channel).setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle("噪停记录 · 正在录制").setContentText("摄像头和麦克风正在使用中，点此返回工作台")
+            .setContentTitle("噪停记录 · 正在录制").setContentText("摄像头和麦克风正在使用中，点此返回现场录制")
             .setOngoing(true).setContentIntent(show).setUsesChronometer(true)
             .addAction(new Notification.Action.Builder(null,"停止录制",stop).build()).build();
         try {
@@ -265,8 +271,7 @@ public final class CaptureService extends Service {
                 stopForeground(STOP_FOREGROUND_REMOVE);
                 stopSelf();
                 busy = false;
-                revision++;
-                if (!destroyed && saved) Toast.makeText(this,"已保存到录制历史",Toast.LENGTH_SHORT).show();
+                if (!destroyed && saved) Toast.makeText(this,"已保存到本机档案",Toast.LENGTH_SHORT).show();
             });
         });
     }
