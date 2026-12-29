@@ -35,6 +35,19 @@ class Gates(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.check_tag('v1.2.0')
 
+    def test_remote_must_be_a_matching_new_tag(self):
+        target = dict(type='commit', sha=COMMIT)
+        tag = dict(type='tag', sha='b' * 40)
+        latest = dict(tag_name='v1.2.0')
+        with patch.object(r, 'api', side_effect=[{'object': tag}, {'object': target}, latest]):
+            r.remote_check(TAG, COMMIT)
+        with patch.object(r, 'api', side_effect=[{'object': target}, latest]):
+            r.remote_check(TAG, COMMIT)
+        with patch.object(r, 'api', side_effect=[{'object': target}]), self.assertRaises(ValueError):
+            r.remote_check(TAG, 'd' * 40)
+        with patch.object(r, 'api', side_effect=[{'object': target}, dict(tag_name=TAG)]), self.assertRaises(ValueError):
+            r.remote_check(TAG, COMMIT)
+
     def test_wrong_run_is_rejected(self):
         r.validate_run(RUN, COMMIT, TAG)
         for key, value in [('event', 'pull_request'), ('status', 'in_progress'),
@@ -42,6 +55,14 @@ class Gates(unittest.TestCase):
                            ('path', 'unrelated.yml'), ('head_repository', {'full_name': 'other/fork'})]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 r.validate_run(dict(RUN, **{key: value}), COMMIT, TAG)
+
+    def test_artifact_and_release_apis_need_different_media_types(self):
+        with patch.object(r, 'gh') as gh:
+            r.binary('actions/artifacts/9/zip')
+            gh.assert_called_once_with('api', f'repos/{r.REPO}/actions/artifacts/9/zip')
+            r.binary('releases/assets/20')
+            gh.assert_called_with('api', f'repos/{r.REPO}/releases/assets/20',
+                                  '-H', 'Accept: application/octet-stream')
 
     def test_archive_requires_exactly_one_verified_build(self):
         archive = pack(**{r.UNSIGNED: b'example'})

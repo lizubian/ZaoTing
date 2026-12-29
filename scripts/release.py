@@ -92,7 +92,9 @@ def api(route, method='GET', body=None):
 
 
 def binary(route):
-    return gh('api', f'repos/{REPO}/{route}', '-H', 'Accept: application/octet-stream')
+    # Actions always redirects ZIP downloads and rejects the Releases binary media type.
+    headers = ['-H', 'Accept: application/octet-stream'] if route.startswith('releases/assets/') else []
+    return gh('api', f'repos/{REPO}/{route}', *headers)
 
 
 def tool(name, *args):
@@ -156,15 +158,18 @@ def candidate(run_id, commit, tag, directory):
 
 
 def remote_check(tag, commit):
-    require(api(f'commits/{tag}')['sha'] == commit, 'Remote tag changed.')
+    ref = api(f'git/ref/tags/{tag}')['object']
+    if ref['type'] == 'tag':  # Peel the annotated tag, never a branch of the same name.
+        ref = api(f"git/tags/{ref['sha']}")['object']
+    require(ref['type'] == 'commit' and ref['sha'] == commit, 'Remote tag changed.')
     require(version(tag) > version(api('releases/latest')['tag_name']),
             'Never replace or downgrade a published version.')
 
 
 def local_check(tag):
     require(not os.environ.get('GITHUB_ACTIONS'), 'Signing is local only.')
-    require(json.loads(gh('api', 'user'))['login'] == 'lizubian', 'Check GitHub account.')
     commit = check_tag(tag)
+    require(json.loads(gh('api', 'user'))['login'] == 'lizubian', 'Check GitHub account.')
     require(git('rev-parse', 'HEAD') == commit and not git('status', '--porcelain', '--untracked-files=no'),
             'Use a clean checkout at the reviewed release commit.')
     remote_check(tag, commit)
