@@ -2,6 +2,20 @@ plugins {
     id 'com.android.application'
 }
 
+// A pushed release tag supplies both fields. Never derive Android upgrades from a workflow run number.
+def releaseTag = providers.gradleProperty('releaseTag').orNull
+def apkVersion = '1.2.0'
+def apkCode = 3
+if (releaseTag != null) {
+    if (!(releaseTag ==~ /v(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})/)) {
+        throw new GradleException("Expected a stable release tag (vMAJOR.MINOR.PATCH)")
+    }
+    apkVersion = releaseTag.substring(1)
+    def (major, minor, patch) = apkVersion.tokenize('.').collect { it.toInteger() }
+    if (major > 2099) throw new GradleException("Version exceeds Android versionCode range")
+    apkCode = major * 1000000 + minor * 1000 + patch
+}
+
 android {
     namespace 'org.zaoting.recorder'
     compileSdk 35
@@ -10,15 +24,18 @@ android {
         applicationId 'org.zaoting.recorder'
         minSdk 29
         targetSdk 35
-        versionCode 3
-        versionName '1.2.0'
+        versionCode apkCode
+        versionName apkVersion
     }
     buildFeatures { buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    buildTypes.debug.applicationIdSuffix = '.debug'
+    buildTypes.debug {
+        applicationIdSuffix '.debug'
+        versionNameSuffix '-dev'
+    }
     if (System.getenv("ZAOTING_KEYSTORE") && System.getenv("ZAOTING_KEY_PASSWORD")) {
         signingConfigs {
             localRelease {

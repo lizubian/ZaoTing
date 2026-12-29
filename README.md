@@ -1,10 +1,12 @@
 # 噪停记录
 
+[![Android CI](https://github.com/lizubian/ZaoTing/actions/workflows/android.yml/badge.svg?branch=main)](https://github.com/lizubian/ZaoTing/actions/workflows/android.yml)
+
 一款免费开源的 Android 噪声记录工具，适合整理反复发生的生活噪声问题。可以从一段录音或视频开始，也可以先补记时间、影响和沟通经过。所有功能离线可用，无会员、广告、登录和云端上传。
 
-**[下载 Android 安装包 · v1.2.0](https://github.com/lizubian/ZaoTing/releases/download/v1.2.0/ZaoTing-1.2.0.apk)**　[更新说明](https://github.com/lizubian/ZaoTing/releases/tag/v1.2.0)　[校验值](https://github.com/lizubian/ZaoTing/releases/download/v1.2.0/SHA256SUMS.txt)　[所有版本](https://github.com/lizubian/ZaoTing/releases)
+**[下载最新正式版](https://github.com/lizubian/ZaoTing/releases/latest)**　[最新校验清单](https://github.com/lizubian/ZaoTing/releases/latest/download/SHA256SUMS.txt)　[所有版本](https://github.com/lizubian/ZaoTing/releases)
 
-支持 Android 10 及以上。安装只需要 `ZaoTing-1.2.0.apk`。使用本仓库旧正式版的用户可直接覆盖升级，建议先备份重要原片。**请勿先卸载旧版**，卸载或清除数据会删除应用内的全部档案。调试版和签名不同的自编译版本有各自的数据和升级限制。
+支持 Android 10 及以上。打开最新正式版页面，点击顶部的 APK 下载链接，或在 Assets 中选择 `ZaoTing-版本号.apk`。使用本仓库旧正式版的用户可直接覆盖升级，建议先备份重要原片。**请勿先卸载旧版**，卸载或清除数据会删除应用内的全部档案。调试版和签名不同的自编译版本有各自的数据和升级限制。
 
 <p>
   <img src="docs/home.png" width="31%" alt="现场录制、补记和沟通入口">
@@ -88,17 +90,13 @@
 
 macOS 或 Linux 上可以使用 `sh gradlew testDebugUnitTest lintDebug assembleDebug`。调试包位于 `app/build/outputs/apk/debug/app-debug.apk`，包名带 `.debug`，可以和发行版共存。
 
-### 发行与签名
+### 自动构建与正式发布
 
-正式包名为 `org.zaoting.recorder`。可以使用 Android Studio 的签名 APK 向导，或在 Windows 上运行项目自带的脚本。仅在初次为自己的发行版生成签名时使用 `-CreateKey`。
+普通分支推送和 PR 会运行 [Android CI](https://github.com/lizubian/ZaoTing/actions/workflows/android.yml)。可在运行记录的 Artifacts 下载 Debug 测试包及报告。调试包使用独立包名及临时签名，请勿用来保管重要记录。
 
-```powershell
-.\scripts\build-release.ps1 -CreateKey
-```
+正式发布由维护者手动推送版本标签触发。Actions 负责构建，正式私钥留在本机。签名完成后，发布工作流会核对证书、应用 ID、版本、CI 来源、APK 文件内容及附件清单，全部符合才公开。详见[维护者发布指南](docs/RELEASING.md)。
 
-以后使用同一 Windows 用户运行 `.\scripts\build-release.ps1` 即可。脚本会运行测试和 Lint，生成 `dist/ZaoTing-1.2.0.apk`。打包新版本时更新 app/build.gradle 中的版本号和版本代码，脚本会从构建输出获取文件名。
-
-脚本将私钥存储在当前用户的 `.android\zaoting-release\zaoting.p12` 中，密码保存在同目录的 `password.dpapi`，由当前 Windows 用户的 DPAPI 保护。请在原账户下安全备份私钥与可恢复的密码。仅复制 DPAPI 文件到新账户通常无法恢复密码。不要把私钥和密码放入仓库、源码包或公开下载目录。覆盖更新需要沿用原签名。
+正式包名为 `org.zaoting.recorder`，签名证书的 SHA-256 为 `9ea09d9564f19ec03d7034fb55437596d49deb6901912d881c38abf79982c8ce`。使用 Android SDK 中的 `apksigner verify --print-certs 文件名.apk` 可以核对。若系统提示签名不一致，请先核查来源，避免为安装新版而卸载存有重要记录的旧版。
 
 ## 源码与测试
 

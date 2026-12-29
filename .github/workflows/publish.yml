@@ -1,0 +1,57 @@
+name: Verify and publish signed Android release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag
+        required: true
+        type: string
+      run_id:
+        description: Successful Android CI tag run
+        required: true
+        type: string
+      draft_id:
+        description: Private draft containing the locally signed APK
+        required: true
+        type: string
+      apk_sha256:
+        description: SHA-256 of the locally signed APK
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: android-production
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'lizubian/ZaoTing' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Ensure Android build tools are available
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0"
+          fi
+
+      # Execute the verifier from main. Never run Gradle or scripts from the tag in this job.
+      - name: Validate CI provenance, APK, certificate and attachments before publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          BUILD_RUN: ${{ inputs.run_id }}
+          DRAFT_ID: ${{ inputs.draft_id }}
+          EXPECTED_SHA: ${{ inputs.apk_sha256 }}
+        run: python3 scripts/release.py publish "$TAG" "$BUILD_RUN" "$DRAFT_ID" "$EXPECTED_SHA"

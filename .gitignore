@@ -28,3 +28,7 @@ signing.properties
 .env
 .env.*
 !.env.example
+
+# Local workflow checks
+__pycache__/
+*.pyc
