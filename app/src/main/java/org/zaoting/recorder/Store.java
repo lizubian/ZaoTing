@@ -54,6 +54,7 @@ final class Store {
 
     record Clip(File file, long start, long length, String type, String place,
                 int part, List<Signal.Event> events, List<Long> marks, String setup) {
+        boolean audio() { return file.getName().endsWith(".wav"); }
         File meta() { return new File(file.getPath() + ".json"); }
         File baseline() { return new File(file.getPath()+".sha256"); }
         private boolean delete() {
@@ -100,7 +101,7 @@ final class Store {
 
     List<Clip> list() {
         ArrayList<Clip> result = new ArrayList<>();
-        File[] files = dir.listFiles((d,n) -> n.endsWith(".mp4.json"));
+        File[] files = dir.listFiles((d,n) -> n.endsWith(".mp4.json") || n.endsWith(".wav.json"));
         if (files != null) for (File file : files) {
             try {
                 Clip c = Clip.read(file);

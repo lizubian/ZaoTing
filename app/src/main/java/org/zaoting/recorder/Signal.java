@@ -8,8 +8,8 @@ final class Signal {
     static final int RATE = 48000;
     static final int BLOCK = 960;
     record Options(int low, int full, int detectLow, int detectFull, int minMs, int correction) {}
-    record Reading(double db, double peak, float[] bars, float[] wave) {
-        static final Reading EMPTY = new Reading(0, 0, new float[30], new float[120]);
+    record Reading(double db, double peak, double blockDb, double impulse, float[] bars, float[] wave) {
+        static final Reading EMPTY = new Reading(0, 0, 0, 0, new float[30], new float[120]);
     }
     record Event(long from, long to, double peak) {}
 
@@ -84,7 +84,7 @@ final class Signal {
     }
 
     Reading process(short[] pcm) {
-        double power = 0, oneMs = 0, hit = 0, max = 0;
+        double power = 0, oneMs = 0, hit = 0, max = 0, impulse = 0;
         final double alpha = 1 - Math.exp(-2 * Math.PI * 250 / RATE);
         for (int i = 0; i < BLOCK; i++) {
             double x = pcm[i] / 32768.0;
@@ -100,6 +100,7 @@ final class Signal {
             if ((i + 1) % 48 == 0) {
                 // Minimum sustained level over the requested number of milliseconds.
                 double db = level(oneMs / 48);
+                impulse = Math.max(impulse, db);
                 window[cursor] = db;
                 cursor = (cursor + 1) % window.length;
                 consecutive = Math.min(consecutive + 1, window.length);
@@ -123,7 +124,7 @@ final class Signal {
         float[] wave = new float[120];
         for (int i = 0; i < wave.length; i++)
             wave[i] = (float) (samples[8 * i] / Math.max(.002, max));
-        return new Reading(level(smoothed), hit, spectrum.clone(), wave);
+        return new Reading(level(smoothed), hit, level(mean), impulse, spectrum.clone(), wave);
     }
 
     private final double[] window;

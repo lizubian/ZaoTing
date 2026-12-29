@@ -15,7 +15,7 @@ final class Journal {
     record Entry(Store.Clip clip,Note note) {
         long time() { return clip!=null ? clip.start() : note.time(); }
         String key() { return clip!=null ? clip.file().getName() : note.id(); }
-        String title() { return clip!=null ? clip.type()+"  ·  "+Store.duration(clip.length()) : note.kind()+"  ·  "+note.where(); }
+        String title() { return clip!=null ? (clip.audio()?"录音 · ":"")+clip.type()+"  ·  "+Store.duration(clip.length()) : note.kind()+"  ·  "+note.where(); }
         String detail() {
             if (clip==null) return note.detail();
             return (clip.place().isEmpty()?"":clip.place()+"  ·  ")+clip.marks().size()+" 处手动标记   "+clip.events().size()+" 处自动标记";

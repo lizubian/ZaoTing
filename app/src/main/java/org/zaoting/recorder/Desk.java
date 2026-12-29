@@ -29,8 +29,11 @@ final class Desk extends Ui {
             case 1 -> "维权指引";
             case 3 -> "设置";
             default -> "噪停记录";
-        },22,INK,true),FILL,11);
-        if (page==4) add(bar,button("整理材料",DARK,WHITE,0,14,()->new Materials(a).choose()),100,42,0,0,0);
+        },page==4?18:22,INK,true),FILL,11);
+        if (page==4) {
+            add(bar,button("报告",MINT,DARK,0,14,()->new ListenPage(a).browseReports()),52,42,0,0,0);
+            add(bar,button("整理材料",DARK,WHITE,0,14,()->new Materials(a).choose()),83,42,0,0,6);
+        }
         else {
             add(bar,icon("lock",GREEN),18,22,0,0,0);
             add(bar,text("仅存本机",12,GREEN,true),WRAP,FILL,0,0,4);
@@ -101,21 +104,28 @@ final class Desk extends Ui {
         hero.addView(top,new FrameLayout.LayoutParams(FILL,FILL));
         String date=new SimpleDateFormat("M 月 d 日   EEEE",Locale.CHINA).format(new Date());
         put(top,text(date,wide()?16:13,0xffc6decf,false),WRAP,0);
-        TextView title=put(top,text("现场录制",wide()?38:29,WHITE,true),WRAP,7);
+        TextView title=put(top,text("记录现场",wide()?38:29,WHITE,true),WRAP,7);
         add(top,new View(a),FILL,0,1,0,0);
-        TextView action=add(top,button("进入录制    ↗",LIME,DARK,0,16,()->a.go(2)),160,50,0,0,0);
+        LinearLayout buttons=put(top,row(),50,0);
+        TextView action=flex(buttons,button("声音监听    ↗",LIME,DARK,0,16,()->a.go(5)),FILL,0);
+        TextView video=flex(buttons,button("视频录制    ↗",PANEL,WHITE,0,16,()->a.go(2)),FILL,10);
         action.setTypeface(Typeface.DEFAULT_BOLD);
         action.setBackground(bg(LIME,26,0));
+        video.setBackground(bg(PANEL,26,0xff87ae98));
         action.post(new Runnable() {
             boolean prev;
             @Override public void run() {
                 if (!action.isAttachedToWindow()) return;
+                ListenService.State state=ListenService.live;
                 boolean active=CaptureService.activeReading!=null;
-                action.setText(active?"返回录制    ↗":"进入录制    ↗");
-                title.setText(active?"正在录制":"现场录制");
-                if (prev && !active) redraw();
-                prev=active;
-                action.postDelayed(this,1250);
+                action.setVisibility(active?View.GONE:View.VISIBLE);
+                video.setVisibility(state!=null?View.GONE:View.VISIBLE);
+                video.setText(active?"返回视频录制    ↗":"视频录制    ↗");
+                action.setText(state!=null?"返回声音监听    ↗":"声音监听    ↗");
+                title.setText(active?"视频录制中":state==null?"记录现场":state.delay()>0?"等待监听":"正在监听");
+                if (prev && !active && state==null) redraw();
+                prev=active || state!=null;
+                action.postDelayed(this,900);
             }
         });
         LinearLayout left=p,right=p;
@@ -124,6 +134,12 @@ final class Desk extends Ui {
             columns.setGravity(Gravity.TOP);
             left=flex(columns,col(),WRAP,0);
             right=flex(columns,col(),WRAP,24);
+        }
+        if (ListenService.lastResult!=null && ListenService.live==null) {
+            TextView report=put(left,text(ListenService.lastResult+"   ›",14,DARK,true),WRAP,12);
+            report.setBackground(bg(MINT,15,0));
+            pad(report,14,13);
+            click(report,()->a.go(5));
         }
         LinearLayout tools=put(left,row(),WRAP,12);
         quick(tools,"edit","补记事件","时间、地点与影响",0,INCIDENT);
@@ -181,7 +197,7 @@ final class Desk extends Ui {
             LinearLayout line=put(recent,row(),73,9);
             pad(line,14,0);
             line.setBackground(bg(WHITE,16,LINE));
-            add(line,icon(e.note()==null?"film":CONTACT.equals(e.note().kind())?"chat":"edit",GREEN),26,26,0,0,0);
+            add(line,icon(e.note()==null?(e.clip().audio()?"wave":"film"):CONTACT.equals(e.note().kind())?"chat":"edit",GREEN),26,26,0,0,0);
             LinearLayout desc=flex(line,col(),WRAP,12);
             TextView title=put(desc,text(e.title(),15,INK,true),WRAP,0);
             title.setSingleLine();
@@ -205,10 +221,10 @@ final class Desk extends Ui {
             "开启后，空间不足 200 MB 时，从最早的无标记、未锁定原片开始永久删除。关闭时空间不足会停止录制。请先备份重要记录。",loop?"关闭":"开启",()->{
                 store.prefs.edit().putBoolean("loop",!loop).apply(); a.go(3);
             }));
-        body(box,"卸载或清除应用数据会删除本机原片和手记。相册副本在 Movies/ZaoTing，材料包在 Download/ZaoTing。请另做离线备份。");
+        body(box,"卸载或清除应用数据会删除本机原片和手记。视频、音频副本分别在 Movies/ZaoTing、Music/ZaoTing，材料包在 Download/ZaoTing。请另做离线备份。");
         LinearLayout about=card(p,14);
         put(about,text("隐私与开源",17,INK,true),WRAP,0);
-        body(about,"无账号、广告、追踪或联网权限。录制页授权后预览画面和声音，点击开始才保存。位置由你填写。法条和源码链接由外部浏览器打开。");
+        body(about,"无账号、广告、追踪或联网权限。视频页授权后预览画面和声音，点击开始才保存。声音监听不使用相机，需手动开启并显示通知。位置由你填写。法条和源码链接由外部浏览器打开。");
         item(about,"开源代码","GPL-3.0-only  ›",()->open("https://github.com/lizubian/ZaoTing"));
         item(about,"噪停记录","v"+BuildConfig.VERSION_NAME,null);
     }

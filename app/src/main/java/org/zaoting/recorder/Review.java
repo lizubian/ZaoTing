@@ -19,6 +19,8 @@ final class Review extends Ui {
     private final VideoView video;
     private final TextView stamp, time, progress;
     private TextView play;
+    private final TextView saveCopy,audioLabel;
+    private final Envelope amplitude;
     private final Timeline timeline;
     private Store.Clip current;
     private boolean ready, dragging, writing, active;
@@ -36,6 +38,10 @@ final class Review extends Ui {
         video=new VideoView(a);
         pane.addView(video,new FrameLayout.LayoutParams(FILL,FILL,Gravity.CENTER));
         video.setVisibility(View.GONE);
+        amplitude=new Envelope(a);
+        pane.addView(amplitude,new FrameLayout.LayoutParams(FILL,FILL));
+        audioLabel=center("WAV  ·  48 kHz 单声道    /    相对振幅",13,LIME,true);
+        pane.addView(audioLabel,new FrameLayout.LayoutParams(FILL,dp(38)));
         stamp=put(p,center("",11,MUTED,false),25,0);
         stamp.setVisibility(View.GONE);
         LinearLayout controls=put(p,col(),WRAP,10);
@@ -57,7 +63,7 @@ final class Review extends Ui {
         LinearLayout r=put(p,row(),48,13);
         play=flex(r,button("播放",DARK,WHITE,0,15,()->{
             if (!chosen() || !ready) return;
-            if (CaptureService.activeReading!=null) {toast("请先停止录制，避免回放声音被录入");return;}
+            if (CaptureService.activeReading!=null || ListenService.live!=null) {toast("请先停止录制，避免回放声音被录入");return;}
             if (video.isPlaying()) video.pause();
             else {
                 if (video.getCurrentPosition()>=video.getDuration()-100) video.seekTo(0);
@@ -65,7 +71,7 @@ final class Review extends Ui {
             }
             play.setText(video.isPlaying()?"暂停":"播放");
         }),FILL,0);
-        flex(r,button("存相册",MINT,DARK,0,15,()->{
+        saveCopy=flex(r,button("存相册",MINT,DARK,0,15,()->{
             if (chosen()) export(current,Collections.singletonList(null));
         }),FILL,8);
         flex(r,button("导出片段",MINT,DARK,0,14,()->{
@@ -83,7 +89,7 @@ final class Review extends Ui {
     void resume() {
         active=true;
         refresh();
-        if (current!=null && current.file().isFile() && CaptureService.activeReading==null) load(current,resumeAt,false);
+        if (current!=null && current.file().isFile() && CaptureService.activeReading==null && ListenService.live==null) load(current,resumeAt,false);
         else if (current!=null) unload();
     }
     void suspend() {
@@ -132,7 +138,7 @@ final class Review extends Ui {
     void history() { scroll.post(()->scroll.smoothScrollTo(0,list.getTop())); }
 
     void load(Store.Clip c,int at,boolean autoPlay) {
-        if (CaptureService.activeReading!=null) {toast("请先停止录制再回放");return;}
+        if (CaptureService.activeReading!=null || ListenService.live!=null) {toast("请先停止录制再回放");return;}
         if (!c.file().exists()) { toast("文件已不存在"); refresh(); return; }
         unload();
         player.setVisibility(View.VISIBLE);
@@ -141,7 +147,19 @@ final class Review extends Ui {
         timeline.clip=c;
         stamp.setText(Store.stamp(c.start())+"  ·  第 "+c.part()+" 段  ·  "+c.marks().size()+" 处手动  /  "+c.events().size()+" 处自动");
         stamp.setVisibility(View.VISIBLE);
-        pane.getLayoutParams().height=Math.min(dp(600),Math.round(
+        audioLabel.setVisibility(c.audio()?View.VISIBLE:View.GONE);
+        amplitude.setVisibility(c.audio()?View.VISIBLE:View.GONE);
+        amplitude.peaks=null;
+        if (c.audio()) WRITER.execute(()->{
+            try {
+                float[] data=WaveFile.envelope(c.file(),128);
+                a.runOnUiThread(()->{
+                    if (current==c) { amplitude.peaks=data; amplitude.invalidate(); }
+                });
+            } catch (java.io.IOException ignored) { /* Playback is independent of the waveform. */ }
+        });
+        saveCopy.setText(c.audio()?"存到音乐":"存相册");
+        pane.getLayoutParams().height=c.audio()?dp(134):Math.min(dp(600),Math.round(
             a.getResources().getDisplayMetrics().heightPixels*.56f));
         pane.requestLayout();
         video.setVisibility(View.VISIBLE);
@@ -150,7 +168,7 @@ final class Review extends Ui {
             ready=true;
             timeline.setMax(Math.max(1,video.getDuration()));
             mp.seekTo(Math.max(0,at),MediaPlayer.SEEK_CLOSEST);
-            if (autoPlay && CaptureService.activeReading==null) video.start();
+            if (autoPlay && CaptureService.activeReading==null && ListenService.live==null) video.start();
             play.setText(autoPlay?"暂停":"播放");
         });
         video.setOnCompletionListener(mp->play.setText("播放"));
@@ -164,7 +182,7 @@ final class Review extends Ui {
         list.removeAllViews();
         List<Journal.Entry> all=Journal.all(store);
         LinearLayout tabs=put(list,row(),44,8);
-        String[] titles={"全部","原片","手记","已锁定"};
+        String[] titles={"全部","录音","视频","手记","已锁定"};
         for (int i=0;i<titles.length;i++) {
             int k=i;
             flex(tabs,button(titles[i],k==filter?DARK:WHITE,k==filter?WHITE:MUTED,0,14,()->{
@@ -174,9 +192,10 @@ final class Review extends Ui {
             }),FILL,i==0?0:6);
         }
         all.removeIf(item->switch(filter) {
-            case 1 -> item.clip()==null;
-            case 2 -> item.note()==null;
-            case 3 -> item.clip()==null || !store.locked(item.clip());
+            case 1 -> item.clip()==null || !item.clip().audio();
+            case 2 -> item.clip()==null || item.clip().audio();
+            case 3 -> item.note()==null;
+            case 4 -> item.clip()==null || !store.locked(item.clip());
             default -> false;
         });
         if (all.isEmpty()) {
@@ -195,7 +214,7 @@ final class Review extends Ui {
             LinearLayout card=card(list,10);
             LinearLayout line=put(card,row(),WRAP,0);
             Store.Clip c=e.clip();
-            add(line,icon(c!=null?"film":e.note().kind().equals(Journal.CONTACT)?"chat":"edit",GREEN),24,26,0,0,0);
+            add(line,icon(c!=null?(c.audio()?"wave":"film"):e.note().kind().equals(Journal.CONTACT)?"chat":"edit",GREEN),24,26,0,0,0);
             flex(line,text(e.title(),15,INK,true),WRAP,9);
             add(line,text(Store.clock(e.time()),13,MUTED,false),WRAP,WRAP,0,0,5);
             if (c==null) {
@@ -238,7 +257,7 @@ final class Review extends Ui {
                 }
             });
         }),46,11);
-        put(box,button("完整复制到相册",MINT,DARK,0,14,()->{
+        put(box,button(c.audio()?"完整复制到音乐":"完整复制到相册",MINT,DARK,0,14,()->{
             sheet.dialog.dismiss();
             export(c,Collections.singletonList(null));
         }),46,9);
@@ -259,7 +278,7 @@ final class Review extends Ui {
         if (ranges.isEmpty()) {toast("请先选择噪点");return;}
         writing=true;
         progress.setVisibility(View.VISIBLE);
-        progress.setText("正在导出至系统相册…");
+        progress.setText("正在导出至公共目录…");
         WRITER.execute(()->{
             int success=0;
             for (Exports.Range r:ranges) {
@@ -267,7 +286,7 @@ final class Review extends Ui {
                 catch (Exception e) { android.util.Log.e("Export","Save",e); }
             }
             String message="导出完成，成功 "+success+" 个，失败 "+(ranges.size()-success)+" 个"+
-                (success>0?"。已存入相册 Movies/ZaoTing":"。请检查存储空间");
+                (success>0?(clip.audio()?"。已存入 Music/ZaoTing":"。已存入 Movies/ZaoTing"):"。请检查存储空间");
             a.runOnUiThread(()->{
                 writing=false;
                 progress.setText(message);
@@ -281,7 +300,7 @@ final class Review extends Ui {
         Sheet sheet=new Sheet("定位与导出片段");
         LinearLayout p=sheet.panel;
         put(p,text("导出目标："+Store.stamp(c.start()),12,0xff818e9c,false),WRAP,10);
-        body(p,"剪辑副本将存入相册，原片不变。自动标记只是设备估算。");
+        body(p,"导出副本不会修改原文件。自动标记只是设备估算。");
         if (!c.marks().isEmpty()) {
             heading(p,"手动标记");
             for (long ms:c.marks()) {
@@ -343,7 +362,7 @@ final class Review extends Ui {
         long end=start+((c.length()+999)/1000)*1000;
         EditText[] from=dateTime(box,"起始时间",start);
         EditText[] to=dateTime(box,"结束时间",end);
-        put(box,text("输入本段内的日期和时间，精确到秒。为保证画面可解码，起点会向前对齐到最近的关键帧。",11,0xff6f7f91,false),WRAP,7);
+        put(box,text(c.audio()?"精确到秒，按所选起止时间导出 WAV。":"输入本段内的日期和时间，精确到秒。为保证画面可解码，起点会向前对齐到最近的关键帧。",11,0xff6f7f91,false),WRAP,7);
         put(p,button("导出自定义时间段",BLUE,WHITE,0,14,()->{
             try {
                 long left=read(from),right=read(to);
@@ -380,6 +399,21 @@ final class Review extends Ui {
         Date date=f.parse(value);
         if (date==null || !value.equals(f.format(date))) throw new ParseException(value,0);
         return date.getTime();
+    }
+
+    private static final class Envelope extends View {
+        private final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
+        float[] peaks;
+        public Envelope(Context c) { super(c); setBackgroundColor(DARK); }
+        @Override protected void onDraw(Canvas canvas) {
+            if (peaks==null) return;
+            float dx=getWidth()/(float)peaks.length,center=getHeight()*.59f;
+            pen.setColor(TEAL);
+            for (int i=0;i<peaks.length;i++) {
+                float y=Math.max(1,peaks[i]*getHeight()*.32f);
+                canvas.drawRect(i*dx,center-y,(i+.72f)*dx,center+y,pen);
+            }
+        }
     }
 
     private static final class Timeline extends SeekBar {
