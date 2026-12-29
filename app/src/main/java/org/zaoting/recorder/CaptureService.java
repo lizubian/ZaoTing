@@ -234,7 +234,13 @@ public final class CaptureService extends Service {
     private void startRecording() {
         if (failed || !cameraReady || !audioReady) { stopSelf(); return; }
         busy = true;
-        String channel = "capture";
+        String channel = RecordingAccess.VIDEO;
+        if (RecordingAccess.check(this,channel)!=RecordingAccess.Step.READY) {
+            busy=false;
+            Toast.makeText(this,"请检查麦克风权限和录制通知",Toast.LENGTH_LONG).show();
+            stopSelf();
+            return;
+        }
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(channel,"录制状态",NotificationManager.IMPORTANCE_LOW));
         PendingIntent show = PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class).setAction("workspace"),

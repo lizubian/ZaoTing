@@ -75,7 +75,6 @@ class Ui {
         t.setBackground(bg(color,13,stroke));
         t.setSingleLine();
         t.setAutoSizeTextTypeUniformWithConfiguration(10,sp,1,TypedValue.COMPLEX_UNIT_SP);
-        t.setContentDescription(s);
         pad(t,3,1);
         click(t,event);
         return t;
@@ -98,8 +97,14 @@ class Ui {
         LinearLayout box = col();
         pad(box,20,8);
         put(box,field,52,0);
-        new AlertDialog.Builder(a).setTitle(title).setView(box).setNegativeButton("取消",null)
-            .setPositiveButton("保存",(d,i)->save.accept(field.getText().toString().trim())).show();
+        Dialog dialog=new AlertDialog.Builder(a).setTitle(title).setView(box).setNegativeButton("取消",null)
+            .setPositiveButton("保存",(d,i)->save.accept(field.getText().toString().trim())).create();
+        holdOrientation(dialog);
+        dialog.show();
+    }
+    private void holdOrientation(Dialog dialog) {
+        a.orientation(true);
+        dialog.setOnDismissListener(d->{ if (!a.isDestroyed()) a.orientation(false); });
     }
     LinearLayout header(String title, boolean back) {
         LinearLayout bar = row();
@@ -117,10 +122,18 @@ class Ui {
         v.setBackgroundColor(LINE);
     }
 
-    boolean wide() { return a.getResources().getConfiguration().screenWidthDp>=650; }
+    static boolean twoColumns(int width,float scale) {
+        // Leave room for both columns, the center gap and larger accessibility fonts.
+        return width>=600 && width>=60+Math.ceil(510*scale);
+    }
+    boolean wide() {
+        android.content.res.Configuration c=a.getResources().getConfiguration();
+        return twoColumns(c.screenWidthDp,c.fontScale);
+    }
+    boolean shortWindow() { return a.getResources().getConfiguration().screenHeightDp<700; }
     int gutter() {
         int width=a.getResources().getConfiguration().screenWidthDp;
-        return wide()?Math.max(32,(width-960)/2):18;
+        return wide() && width>=700 ? Math.max(32,(width-960)/2) : 18;
     }
     LinearLayout card(LinearLayout parent,int margin) {
         LinearLayout box=put(parent,col(),WRAP,margin);
@@ -190,6 +203,7 @@ class Ui {
             dialog.setContentView(scroll);
         }
         void show() {
+            holdOrientation(dialog);
             dialog.show();
             Window w = dialog.getWindow();
             w.setLayout(Math.min(dp(590),(int)(a.getResources().getDisplayMetrics().widthPixels*.89f)),WRAP);

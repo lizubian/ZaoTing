@@ -95,16 +95,17 @@ final class Desk extends Ui {
     boolean closePlayer() { return archive!=null && archive.closePlayer(); }
 
     private void dashboard(LinearLayout p) {
-        FrameLayout hero=put(p,new FrameLayout(a),wide()?294:226,4);
+        boolean compact=wide() && shortWindow();
+        FrameLayout hero=put(p,new FrameLayout(a),compact?188:wide()?254:226,4);
         hero.setBackground(bg(DARK,26,0));
         hero.setClipToOutline(true);
         hero.addView(new Art.Contours(a),new FrameLayout.LayoutParams(FILL,FILL));
         LinearLayout top=col();
-        pad(top,wide()?34:22,wide()?30:21);
+        pad(top,wide()?28:22,compact?16:21);
         hero.addView(top,new FrameLayout.LayoutParams(FILL,FILL));
         String date=new SimpleDateFormat("M 月 d 日   EEEE",Locale.CHINA).format(new Date());
         put(top,text(date,wide()?16:13,0xffc6decf,false),WRAP,0);
-        TextView title=put(top,text("记录现场",wide()?38:29,WHITE,true),WRAP,7);
+        TextView title=put(top,text("记录现场",wide() && !compact?36:29,WHITE,true),WRAP,7);
         add(top,new View(a),FILL,0,1,0,0);
         LinearLayout buttons=put(top,row(),50,0);
         TextView action=flex(buttons,button("声音监听    ↗",LIME,DARK,0,16,()->a.go(5)),FILL,0);
@@ -113,18 +114,21 @@ final class Desk extends Ui {
         action.setBackground(bg(LIME,26,0));
         video.setBackground(bg(PANEL,26,0xff87ae98));
         action.post(new Runnable() {
-            boolean prev;
+            String previous;
             @Override public void run() {
                 if (!action.isAttachedToWindow()) return;
                 ListenService.State state=ListenService.live;
                 boolean active=CaptureService.activeReading!=null;
-                action.setVisibility(active?View.GONE:View.VISIBLE);
-                video.setVisibility(state!=null?View.GONE:View.VISIBLE);
-                video.setText(active?"返回视频录制    ↗":"视频录制    ↗");
-                action.setText(state!=null?"返回声音监听    ↗":"声音监听    ↗");
-                title.setText(active?"视频录制中":state==null?"记录现场":state.delay()>0?"等待监听":"正在监听");
-                if (prev && !active && state==null) redraw();
-                prev=active || state!=null;
+                String label=active?"视频录制中":state==null?"记录现场":state.delay()>0?"等待监听":"正在监听";
+                if (!label.equals(previous)) {
+                    action.setVisibility(active?View.GONE:View.VISIBLE);
+                    video.setVisibility(state!=null?View.GONE:View.VISIBLE);
+                    video.setText(active?"返回视频录制    ↗":"视频录制    ↗");
+                    action.setText(state!=null?"返回声音监听    ↗":"声音监听    ↗");
+                    title.setText(label);
+                    if (previous!=null && !active && state==null) redraw();
+                    previous=label;
+                }
                 action.postDelayed(this,900);
             }
         });
@@ -144,9 +148,10 @@ final class Desk extends Ui {
         LinearLayout tools=put(left,row(),WRAP,12);
         quick(tools,"edit","补记事件","时间、地点与影响",0,INCIDENT);
         quick(tools,"chat","记录沟通","处理进展与回执",10,CONTACT);
-        LinearLayout draft=put(left,row(),68,12);
+        LinearLayout draft=put(left,row(),WRAP,12);
+        draft.setMinimumHeight(dp(68));
         draft.setBackground(bg(MINT,18,0));
-        pad(draft,16,0);
+        pad(draft,14,10);
         add(draft,icon("folder",DARK),26,30,0,0,0);
         LinearLayout desc=flex(draft,col(),WRAP,12);
         put(desc,text("整理维权材料",16,DARK,true),WRAP,0);

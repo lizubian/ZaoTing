@@ -15,7 +15,7 @@ import java.util.*;
 final class Workspace extends Ui {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private CaptureService service;
-    private boolean bound, entered, permissionAsked, waitingNotice;
+    private boolean bound, entered, permissionAsked;
     private int threshold = -1;
     private TextureView preview;
     private TextView cover, status, rear, front, type, db, limits, start, stop, place;
@@ -38,7 +38,9 @@ final class Workspace extends Ui {
         LinearLayout split=put(p,row(),WRAP,0);
         split.setGravity(Gravity.TOP);
         int width=a.getResources().getConfiguration().screenWidthDp-2*gutter();
-        int camWidth=wide()?(width-20)/2:Math.min(180,Math.round((width-10)*.43f));
+        int height=a.getResources().getConfiguration().screenHeightDp;
+        int camWidth=wide()?Math.min((width-20)/2,Math.max(160,(height-232)*9/16))
+            :Math.min(180,Math.round((width-10)*.43f));
         int camHeight=Math.round(camWidth*16f/9);
         LinearLayout left=add(split,col(),camWidth,WRAP,0,0,0);
         LinearLayout right=flex(split,col(),WRAP,wide()?20:10);
@@ -86,12 +88,12 @@ final class Workspace extends Ui {
                 }).show();
         }),46,0);
         updateMode();
-        type=put(items,button("分类    "+store.type()+"    ›",GRAY,INK,0,14,()->{
+        type=put(items,button(a.getString(R.string.capture_category,store.type()),GRAY,INK,0,14,()->{
             if (locked()) return;
             new AlertDialog.Builder(a).setTitle("记录分类")
                 .setSingleChoiceItems(Store.TYPES,Arrays.asList(Store.TYPES).indexOf(store.type()),(d,i)->{
                     store.prefs.edit().putString("type",Store.TYPES[i]).apply();
-                    type.setText("分类    "+store.type()+"    ›");
+                    type.setText(a.getString(R.string.capture_category,store.type()));
                     d.dismiss();
                 }).show();
         }),46,9);
@@ -128,7 +130,7 @@ final class Workspace extends Ui {
 
     private void updateLimit() {
         threshold=store.limit(System.currentTimeMillis());
-        limits.setText("标记阈值  ·  "+threshold+" dB");
+        limits.setText(a.getString(R.string.mark_threshold,threshold));
     }
     private boolean locked() {
         if (service!=null && (service.busy || service.recording())) {
@@ -181,8 +183,17 @@ final class Workspace extends Ui {
     }
     void permissions(int code) {
         if (preview==null) return;
-        if (code==12 && waitingNotice) { waitingNotice=false; begin(); }
+        if (code==RecordingAccess.NOTICE_REQUEST) RecordingAccess.denied(this,code,RecordingAccess.VIDEO);
         else if (allowed()) bind();
+        refreshAccess();
+    }
+    void refreshAccess() {
+        if (start==null || (service!=null && service.recording())) return;
+        start.setText(idleAction());
+    }
+    private String idleAction() {
+        if (!allowed()) return "授权相机和麦克风";
+        return RecordingAccess.check(a,RecordingAccess.VIDEO)==RecordingAccess.Step.READY?"开始录制":"开启录制通知";
     }
     private void begin() {
         if (!allowed()) { ask(); return; }
@@ -191,13 +202,7 @@ final class Workspace extends Ui {
             toast("请先确认摄像头和麦克风可用");
             return;
         }
-        if (Build.VERSION.SDK_INT>=33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED
-            && !store.prefs.getBoolean("notifAsked",false)) {
-            waitingNotice=true;
-            store.prefs.edit().putBoolean("notifAsked",true).apply();
-            a.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},12);
-            return;
-        }
+        if (!RecordingAccess.ready(this,RecordingAccess.VIDEO)) return;
         try { a.startForegroundService(new Intent(a,CaptureService.class).setAction(CaptureService.START)); }
         catch (RuntimeException e) { toast("录制启动失败，请返回录制页重试"); }
     }
@@ -205,6 +210,7 @@ final class Workspace extends Ui {
     void enter() {
         if (entered) return;
         entered=true;
+        refreshAccess();
         if (preview!=null) {
             if (allowed()) bind();
             else if (!permissionAsked) ask();
@@ -249,7 +255,7 @@ final class Workspace extends Ui {
             if (recording!=lastRecording || busy!=lastBusy) {
                 lastRecording=recording;
                 lastBusy=busy;
-                start.setText(recording?"标记此刻":"开始录制");
+                start.setText(recording?"标记此刻":idleAction());
                 start.setEnabled(!busy);
                 start.setAlpha(busy?.5f:1);
                 stop.setVisibility(recording?View.VISIBLE:View.GONE);

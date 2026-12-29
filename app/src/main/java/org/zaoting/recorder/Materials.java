@@ -73,7 +73,7 @@ final class Materials extends Ui {
                                 sheet.close.setEnabled(true);
                                 text.setEnabled(true);
                                 pack.setEnabled(true);
-                                pack.setText("重试导出 ZIP");
+                                pack.setText(R.string.retry_zip);
                                 info("导出未完成","请检查文件和剩余空间。\n"+ex.getMessage());
                             });
                         }

@@ -3,7 +3,6 @@ package org.zaoting.recorder;
 import android.annotation.SuppressLint;
 import android.app.*;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.media.*;
 import android.os.*;
 import android.util.Log;
@@ -12,7 +11,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class ListenService extends Service {
     static final String START="listen", STOP="endAudio", MARK="markAudio", SHOW="showAudio";
-    private static final String CHANNEL="listen";
+    static final String TRIAL="trial";
+    private static final String CHANNEL=RecordingAccess.LISTEN;
     private static final int ID=16;
     record State(SoundGate.Config config,long delay,long elapsed,int buffered,boolean saving,
                  int automatic,int manual,int parts,int background,String reason,Signal.Reading reading,SoundGate.History.Point[] history) {}
@@ -62,7 +62,8 @@ public final class ListenService extends Service {
         }
         if (!START.equals(action)) { stopSelf(); return START_NOT_STICKY; }
         store=new Store(this);
-        SoundGate.Config cfg=config(store);
+        SoundGate.Config chosen=config(store);
+        SoundGate.Config cfg=intent.getBooleanExtra(TRIAL,false)?chosen.trial():chosen;
         reserve(cfg);
         notifications=getSystemService(NotificationManager.class);
         try {
@@ -94,6 +95,12 @@ public final class ListenService extends Service {
         return percent<=15?"低电量 "+percent+"% · ":"";
     }
 
+    private void checkAccess() throws IOException {
+        RecordingAccess.Step step=RecordingAccess.check(this,CHANNEL);
+        if (step==RecordingAccess.Step.MICROPHONE) throw new IOException("麦克风未授权");
+        if (step!=RecordingAccess.Step.READY) throw new IOException("监听通知被关闭");
+    }
+
     @SuppressLint("MissingPermission")
     private void runSession(SoundGate.Config cfg) {
         long request=System.currentTimeMillis(),start=0;
@@ -109,14 +116,14 @@ public final class ListenService extends Service {
                 long left=deadline-SystemClock.elapsedRealtime();
                 live=new State(cfg,left,0,0,false,0,0,0,-1,"",Signal.Reading.EMPTY,null);
                 if (SystemClock.elapsedRealtime()>=update) {
+                    checkAccess();
                     notifications.notify(ID,notice(battery()+Store.duration(left)+" 后开始 · 尚未采集",false,false));
                     update=SystemClock.elapsedRealtime()+1000;
                 }
                 Thread.sleep(200);
             }
             if (stopped) { result="已取消定时"; return; }
-            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
-                throw new IOException("麦克风未授权");
+            checkAccess();
             if (CaptureService.activeReading!=null) throw new IOException("视频正在录制");
             if (store.availableBytes()<=Store.RESERVE) throw new IOException("空间不足 200 MiB");
             battery();
@@ -136,17 +143,19 @@ public final class ListenService extends Service {
             int limit=store.limit(start);
             while (!stopped && gate.elapsed<cfg.length()) {
                 long now=SystemClock.elapsedRealtime();
-                if (now-origin>=cfg.length()) break;
+                if (now-origin>=cfg.length()) {
+                    if (ListeningHealth.missingAudio(cfg.length(),gate.elapsed))
+                        throw new IOException("采集提前中断，请核对实际时长");
+                    break;
+                }
                 if (now>=nextNotify) {
-                    if (!notifications.areNotificationsEnabled() ||
-                        notifications.getNotificationChannel(CHANNEL).getImportance()==NotificationManager.IMPORTANCE_NONE)
-                        throw new IOException("监听通知被关闭");
+                    checkAccess();
                     if (store.availableBytes()<=Store.RESERVE) throw new IOException("空间不足 200 MiB");
                     AudioRecordingConfiguration status=mic.getActiveRecordingConfiguration();
                     if (status!=null && status.isClientSilenced()) throw new IOException("系统已暂停麦克风输入");
                     if (Math.abs(System.currentTimeMillis()-start-(now-origin))>5000)
                         throw new IOException("设备时间发生跳变，请核对时间");
-                    if (now-origin-gate.elapsed>3000) throw new IOException("采集延迟过大，可能丢失声音");
+                    if (ListeningHealth.missingAudio(now-origin,gate.elapsed)) throw new IOException("采集延迟过大，可能丢失声音");
                     limit=store.limit(start+gate.elapsed);
                     String warning=battery()+(store.availableBytes()<500L*1024*1024?"空间不足 500 MiB · ":"");
                     notifications.notify(ID,notice(warning+SoundGate.MODES[cfg.mode()]+" · "+Store.duration(gate.elapsed)
@@ -192,8 +201,11 @@ public final class ListenService extends Service {
                 lastResult=message;
                 live=null;
                 if (!destroyed) {
-                    notifications.notify(ID+1,notice(message,false,true));
-                    stopSelf();
+                    try {
+                        if (RecordingAccess.check(this,CHANNEL)==RecordingAccess.Step.READY)
+                            notifications.notify(ID+1,notice(message,false,true));
+                    } catch (SecurityException e) { Log.w("Audio","Cannot show completion notification",e); }
+                    finally { stopSelf(); }
                 }
             });
         }

@@ -15,6 +15,7 @@ final class SoundGate {
                 throw new IllegalArgumentException("监听参数无效");
         }
         long length() { return durationMin*60000L; }
+        Config trial() { return new Config(FULL,before,after,rise,1,0); }
         String description() {
             return MODES[mode]+(mode==FULL?"":" · 回溯 "+before+" 秒 · 续录 "+after+" 秒")
                 +(mode==MANUAL?"":rise==0?" · 仅固定阈值":" · 背景 +"+rise+" dB / 固定阈值 / 冲击");

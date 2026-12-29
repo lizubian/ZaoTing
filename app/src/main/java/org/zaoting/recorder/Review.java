@@ -49,7 +49,7 @@ final class Review extends Ui {
         pad(controls,9,4);
         timeline=put(controls,new Timeline(a),32,0);
         timeline.setContentDescription("播放进度，橙线为自动标记，浅绿为手动标记");
-        time=put(controls,center("00:00 / 00:00",12,0xffd2d9e6,false),22,0);
+        time=put(controls,center(a.getString(R.string.playback_time,"00:00","00:00"),12,0xffd2d9e6,false),22,0);
         timeline.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar bar,int value,boolean user) {
                 if (current!=null && user) updateTime(value);
@@ -116,7 +116,7 @@ final class Review extends Ui {
         play.setText("播放");
         timeline.setProgress(0);
         timeline.invalidate();
-        time.setText("00:00 / 00:00");
+        time.setText(a.getString(R.string.playback_time,"00:00","00:00"));
     }
 
     void tick() {
@@ -127,7 +127,7 @@ final class Review extends Ui {
         }
     }
     private void updateTime(int pos) {
-        time.setText(Store.duration(pos)+" / "+Store.duration(timeline.getMax()));
+        time.setText(a.getString(R.string.playback_time,Store.duration(pos),Store.duration(timeline.getMax())));
     }
     private boolean chosen() {
         if (current!=null && current.file().exists()) return true;
@@ -145,7 +145,7 @@ final class Review extends Ui {
         current=c;
         resumeAt=at;
         timeline.clip=c;
-        stamp.setText(Store.stamp(c.start())+"  ·  第 "+c.part()+" 段  ·  "+c.marks().size()+" 处手动  /  "+c.events().size()+" 处自动");
+        stamp.setText(a.getString(R.string.part_info,Store.stamp(c.start()),c.part(),c.marks().size(),c.events().size()));
         stamp.setVisibility(View.VISIBLE);
         audioLabel.setVisibility(c.audio()?View.VISIBLE:View.GONE);
         amplitude.setVisibility(c.audio()?View.VISIBLE:View.GONE);
@@ -251,9 +251,10 @@ final class Review extends Ui {
             Evidence.IO.execute(()->{
                 try {
                     Evidence.Check result=Evidence.check(c,null,false);
-                    a.runOnUiThread(()->check.setText((result.first()?"已建立指纹":"与已存指纹一致")+"\n"+result.origin()+"\n"+result.digest()));
+                    a.runOnUiThread(()->check.setText(a.getString(R.string.checksum_status,
+                        result.first()?"已建立指纹":"与已存指纹一致",result.origin(),result.digest())));
                 } catch (Exception ex) {
-                    a.runOnUiThread(()->check.setText("核对失败 · "+ex.getMessage()));
+                    a.runOnUiThread(()->check.setText(a.getString(R.string.checksum_error,ex.getMessage())));
                 }
             });
         }),46,11);
@@ -329,7 +330,7 @@ final class Review extends Ui {
                 if (!ranges.isEmpty()) sheet.dialog.dismiss();
                 export(c,ranges);
             });
-            Runnable update=()->chosen.setText("导出所选噪点 ("+checks.stream().filter(CheckBox::isChecked).count()+"个)");
+            Runnable update=()->chosen.setText(a.getString(R.string.export_events,checks.stream().filter(CheckBox::isChecked).count()));
             add(p,button("全选 / 反选",GRAY,INK,0,14,()->{
                 boolean select=checks.stream().anyMatch(b->!b.isChecked());
                 for(CheckBox b:checks) b.setChecked(select);
@@ -339,7 +340,8 @@ final class Review extends Ui {
                 line.setBackground(bg(GRAY,5,0));
                 pad(line,5,3);
                 CheckBox b=flex(line,new CheckBox(a),FILL,0);
-                b.setText("噪点 #"+(checks.size()+1)+"  ·  "+Math.round(e.peak())+" dB\n"+Store.clock(c.start()+e.from())+" ~ "+Store.clock(c.start()+e.to()));
+                b.setText(a.getString(R.string.noise_event,checks.size()+1,Math.round(e.peak()),
+                    Store.clock(c.start()+e.from()),Store.clock(c.start()+e.to())));
                 b.setTextColor(INK);
                 b.setTextSize(12);
                 b.setButtonTintList(ColorStateList.valueOf(ORANGE));

@@ -1,0 +1,15 @@
+<resources>
+    <string name="power_status">%1$s · %2$s%3$s</string>
+    <string name="storage_estimate">可用 %1$.1f GB · 全程保存约 %2$d MB</string>
+    <string name="expected_start">预计 %1$s 开始采集</string>
+    <string name="retry_zip">重试导出 ZIP</string>
+    <string name="playback_time">%1$s / %2$s</string>
+    <string name="part_info">%1$s · 第 %2$d 段 · %3$d 处手动 / %4$d 处自动</string>
+    <string name="checksum_status">%1$s\n%2$s\n%3$s</string>
+    <string name="checksum_error">核对失败 · %1$s</string>
+    <string name="export_events">导出所选噪点（%1$d 个）</string>
+    <string name="noise_event">噪点 #%1$d · %2$d dB\n%3$s ~ %4$s</string>
+    <string name="tuning_value">%1$s %2$d %3$s</string>
+    <string name="capture_category">分类　%1$s　›</string>
+    <string name="mark_threshold">标记阈值 · %1$d dB</string>
+</resources>

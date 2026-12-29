@@ -58,7 +58,7 @@ final class Tuning extends Ui {
         add(top,button("−",GRAY,INK,0,18,()->bar.incrementProgressBy(-1)),39,32,0,0,0);
         add(top,button("+",GRAY,INK,0,18,()->bar.incrementProgressBy(1)),39,32,0,0,6);
         put(p,bar,32,2);
-        Runnable update=()->label.setText(title+"  "+bar.getProgress()+" "+unit);
+        Runnable update=()->label.setText(a.getString(R.string.tuning_value,title,bar.getProgress(),unit));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar b,int value,boolean user) { update.run(); }
             public void onStartTrackingTouch(SeekBar b) {}

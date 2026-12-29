@@ -2,6 +2,7 @@ package org.zaoting.recorder;
 
 import android.app.*;
 import android.content.*;
+import android.content.pm.ActivityInfo;
 import android.graphics.*;
 import android.os.*;
 import android.view.*;
@@ -61,6 +62,11 @@ public final class MainActivity extends Activity {
         out.putInt("page",page);
     }
     @Override protected void onStart() { super.onStart(); visible=true; if (studio!=null) studio.enter(); else if (listen!=null) listen.resume(); else home.refresh(); }
+    @Override protected void onResume() {
+        super.onResume();
+        if (listen!=null) listen.refreshChecks();
+        if (studio!=null) studio.refreshAccess();
+    }
     @Override protected void onStop() { visible=false; if (studio!=null) studio.leave(); else if (listen!=null) listen.pause(); else home.leave(); super.onStop(); }
     @Override public void onRequestPermissionsResult(int request,String[] p,int[] grants) {
         super.onRequestPermissionsResult(request,p,grants);
@@ -72,6 +78,13 @@ public final class MainActivity extends Activity {
         if (page==0) moveTaskToBack(true);
         else if (page!=4 || !home.closePlayer()) go(0);
     }
+    // Keep editable sheets and the camera in their opening orientation until dismissed.
+    void orientation(boolean lock) {
+        int mode=getResources().getConfiguration().smallestScreenWidthDp<600
+            ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            : lock || page==2 ? ActivityInfo.SCREEN_ORIENTATION_LOCKED : ActivityInfo.SCREEN_ORIENTATION_USER;
+        if (getRequestedOrientation()!=mode && !isInMultiWindowMode()) setRequestedOrientation(mode);
+    }
     void go(int next) {
         if (next==2 && ListenService.live!=null) next=5;
         if (listen!=null) { listen.pause(); listen=null; }
@@ -79,6 +92,7 @@ public final class MainActivity extends Activity {
         home.leave();
         root.removeAllViews();
         page=next;
+        orientation(false);
         root.invalidate();
         if (next==5) {
             listen=new ListenPage(this);

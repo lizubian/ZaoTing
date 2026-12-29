@@ -1,12 +1,8 @@
 package org.zaoting.recorder;
 
-import android.Manifest;
 import android.app.*;
 import android.content.*;
-import android.content.pm.PackageManager;
-import android.net.Uri;
 import android.os.*;
-import android.provider.Settings;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -19,7 +15,8 @@ final class ListenPage extends Ui {
     private TextView state,clock,value,sub,stats,begin,stop,mark,warn;
     private Workspace.Plot plot;
     private Trend trend;
-    private LinearLayout graph;
+    private LinearLayout graph,checks;
+    private TextView permissions,power,advice,trial;
     private boolean active;
     private long lastReport;
     private String result;
@@ -59,6 +56,14 @@ final class ListenPage extends Ui {
         sub=put(panel,text("",13,WHITE,false),WRAP,11);
         stats=put(panel,text("",13,0xffc4ded5,false),WRAP,7);
         warn=put(left,text("",13,ORANGE,true),WRAP,10);
+        checks=card(left,10);
+        put(checks,text("监听前检查",16,INK,true),WRAP,0);
+        permissions=put(checks,text("",14,GREEN,true),WRAP,9);
+        power=put(checks,text("",13,MUTED,false),WRAP,7);
+        advice=put(checks,text("",13,ORANGE,true),WRAP,7);
+        LinearLayout tools=put(checks,row(),44,10);
+        flex(tools,button("后台运行说明",MINT,DARK,0,13,this::backgroundHelp),FILL,0);
+        trial=flex(tools,button("试录 1 分钟",MINT,DARK,0,13,this::tryMinute),FILL,6);
         graph=card(right,wide()?0:10);
         put(graph,text("近 60 秒   /   每秒最高估算 dB",15,INK,true),WRAP,0);
         trend=put(graph,new Trend(a),145,11);
@@ -68,7 +73,7 @@ final class ListenPage extends Ui {
         reports=put(wide()?left:right,col(),WRAP,0);
         LinearLayout buttons=put(root,row(),74,0);
         pad(buttons,gutter(),10);
-        begin=flex(buttons,button("开始监听",DARK,WHITE,0,16,this::request),FILL,0);
+        begin=flex(buttons,button("开始监听",DARK,WHITE,0,16,()->request(false)),FILL,0);
         mark=flex(buttons,button("标记此刻",DARK,WHITE,0,16,()->send(ListenService.MARK)),FILL,0);
         stop=flex(buttons,button("停止监听",RED,WHITE,0,16,()->send(ListenService.STOP)),FILL,8);
         cfg=ListenService.config(store);
@@ -85,9 +90,12 @@ final class ListenPage extends Ui {
         return min%60==0?min/60+" 小时":min+" 分钟";
     }
     private void choice(LinearLayout p,String name,String value,Runnable cb) {
-        LinearLayout line=put(p,row(),48,0);
+        LinearLayout line=put(p,row(),WRAP,0);
+        line.setMinimumHeight(dp(48));
         flex(line,text(name,14,INK,false),FILL,0);
-        add(line,text(value+"   ›",14,GREEN,true),WRAP,FILL,0,0,6);
+        TextView detail=add(line,text(value+"   ›",14,GREEN,true),WRAP,WRAP,0,0,6);
+        detail.setMaxWidth(dp(wide()?138:160));
+        pad(detail,0,6);
         click(line,cb);
     }
     private void pick(String name,String key,int[] values,String[] labels) {
@@ -176,41 +184,61 @@ final class ListenPage extends Ui {
     private void help() {
         info("监听说明","仅在你开启后使用麦克风，不开启相机。延迟期间保持通知，不采集声音。请在合法位置使用，避开私密谈话。\n\n每次保存只回溯尚未写入的声音，刚开启或紧接上一段时可能不足设定时长。重复触发会延长保存，停止或到时立即封装已触发部分。\n\n自适应模式在采集 5 秒后，参考最近 30 秒的较低声级，同时识别短促冲击。固定阈值仍生效。自动候选会误报或漏报，设备估算不能代替测量。\n\nWAV 为 48 kHz 单声道 PCM，关闭应用增益，仍可能受设备处理影响。每小时约 346 MB。空间不足 200 MiB 或未充电且电量不超过 5% 时提前停止。建议接电并先锁屏试录。");
     }
-    private void request() {
+    private void backgroundHelp() {
+        confirm("准备长时间监听","先试录 1 分钟，切到桌面或锁屏，再到档案回放。系统可能在省电或后台受限时中断录音。\n\n华为设备可在系统设置里搜索「应用启动管理」，检查是否允许噪停记录在后台活动。请保持通知开启，勿从最近任务中清理应用。\n\n只能检查系统公开的限制，无法保证整夜运行。","应用设置",()->RecordingAccess.details(this));
+    }
+    void refreshChecks() {
+        if (active || cfg==null) return;
+        RecordingAccess.Step step=RecordingAccess.check(a,RecordingAccess.LISTEN);
+        ListeningHealth health=ListeningHealth.read(a,store);
+        boolean ready=step==RecordingAccess.Step.READY;
+        permissions.setText(switch(step) {
+            case MICROPHONE -> "需要麦克风权限，授权后再检查通知";
+            case REQUEST_NOTICE,APP_NOTICE -> "麦克风已授权，请允许应用发送通知";
+            case CHANNEL_NOTICE -> "请开启「声音监听」通知类别";
+            case READY -> "麦克风已授权  ·  通知已开启";
+        });
+        permissions.setTextColor(ready?GREEN:ORANGE);
+        String charge=health.charging()?"已接电":health.battery()>=0?"电量 "+health.battery()+"%":"电量未知";
+        power.setText(a.getString(R.string.power_status,charge,health.restricted()?"后台受限":"未检测到后台限制",
+            health.powerSave()?" · 省电模式":""));
+        String risk=health.warning(cfg);
+        advice.setText(risk);
+        advice.setVisibility(risk.isEmpty()?View.GONE:View.VISIBLE);
+        trial.setVisibility(ready?View.VISIBLE:View.GONE);
+        begin.setText(switch(step) {
+            case MICROPHONE -> "授权麦克风";
+            case REQUEST_NOTICE,APP_NOTICE -> "开启应用通知";
+            case CHANNEL_NOTICE -> "开启监听通知";
+            case READY -> cfg.delayMin()==0?"开始监听":"开启定时监听";
+        });
+        sub.setText(a.getString(R.string.storage_estimate,health.space()/1e9,cfg.length()*WaveFile.BYTES_MS/1000000));
+    }
+    private void tryMinute() {
+        confirm("立即连续试录 1 分钟？","将使用麦克风并保存整段声音。锁屏后可从通知返回，结束后请到档案回放。不会更改你的监听计划。","开始试录",()->request(true));
+    }
+    private void request(boolean test) {
         if (ListenService.live!=null || CaptureService.activeReading!=null) {toast("已有录制任务");return;}
-        if (a.checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) {
-            a.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},71);return;
+        if (!RecordingAccess.ready(this,RecordingAccess.LISTEN)) return;
+        SoundGate.Config plan=test?cfg.trial():cfg;
+        ListeningHealth health=ListeningHealth.read(a,store);
+        if (!health.blocked().isEmpty()) {refreshChecks();toast(health.blocked());return;}
+        if (health.shortOnSpace(plan) || health.restricted() || (health.powerSave() && plan.durationMin()>1)) {
+            confirm("请确认监听条件",health.warning(plan)+"。建议先试录，必要时调整系统设置或缩短时长。","仍然开启",()->start(plan,test));return;
         }
-        if (Build.VERSION.SDK_INT>=33 && a.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED) {
-            a.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},72);return;
-        }
-        NotificationManager nm=a.getSystemService(NotificationManager.class);
-        NotificationChannel c=nm.getNotificationChannel("listen");
-        if (!nm.areNotificationsEnabled() || c!=null && c.getImportance()==NotificationManager.IMPORTANCE_NONE) {
-            permissionHelp();return;
-        }
-        if (store.availableBytes()<=Store.RESERVE) {toast("可用空间不足 200 MiB");return;}
-        if (store.availableBytes()<=Store.RESERVE+cfg.length()*WaveFile.BYTES_MS) {
-            confirm("可用空间可能不足","持续录制可能提前停止。请先备份重要材料，监听期间不会自动清理旧片。","仍然开启",this::start);return;
-        }
-        start();
+        start(plan,test);
     }
     void permissions(int code) {
-        if (code!=71 && (code!=72 || Build.VERSION.SDK_INT<33)) return;
-        String permission=Manifest.permission.RECORD_AUDIO;
-        if (code==72 && Build.VERSION.SDK_INT>=33) permission=Manifest.permission.POST_NOTIFICATIONS;
-        if (a.checkSelfPermission(permission)
-                !=PackageManager.PERMISSION_GRANTED) {permissionHelp();return;}
-        request();
+        if (code!=RecordingAccess.MIC_REQUEST && code!=RecordingAccess.NOTICE_REQUEST) return;
+        refreshChecks();
+        RecordingAccess.denied(this,code,RecordingAccess.LISTEN);
     }
-    private void permissionHelp() {
-        confirm("请开启麦克风和通知","声音监听会持续显示通知，方便随时确认状态和停止。无需授权相机。","打开设置",()->
-            a.startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:"+a.getPackageName()))));
-    }
-    private void start() {
+    private void start(SoundGate.Config plan,boolean test) {
         if (ListenService.live!=null || CaptureService.activeReading!=null) return;
-        ListenService.reserve(cfg);
-        try { a.startForegroundService(new Intent(a,ListenService.class).setAction(ListenService.START)); }
+        if (RecordingAccess.check(a,RecordingAccess.LISTEN)!=RecordingAccess.Step.READY) {refreshChecks();return;}
+        ListenService.reserve(plan);
+        try { a.startForegroundService(new Intent(a,ListenService.class).setAction(ListenService.START)
+            .putExtra(ListenService.TRIAL,test)); }
         catch (RuntimeException e) { ListenService.live=null; toast("系统未允许启动，请保持应用在前台重试"); }
         update();
     }
@@ -226,14 +254,14 @@ final class ListenPage extends Ui {
         state.setText("未监听");
         plot.setVisibility(View.GONE);
         plan.setVisibility(View.VISIBLE);
-        plan.setText((cfg.delayMin()==0?"立即开始":duration(cfg.delayMin())+"后开始")+"    /    "
-            +(cfg.mode()==SoundGate.FULL?"每 10 分钟分段":"回溯 "+cfg.before()+" 秒  ·  续录 "+cfg.after()+" 秒"));
+        String when=cfg.delayMin()==0?"立即开始":duration(cfg.delayMin())+"后开始";
+        String save=cfg.mode()==SoundGate.FULL?"每 10 分钟分段":"回溯 "+cfg.before()+" 秒  ·  续录 "+cfg.after()+" 秒";
+        boolean compact=wide() && a.getResources().getConfiguration().screenWidthDp<760;
+        plan.setText(String.join(compact?"\n":"  /  ",when,save));
         clock.setText(duration(cfg.durationMin()));
         value.setText("计划时长");
-        sub.setText("可用 "+String.format(Locale.ROOT,"%.1f GB",store.availableBytes()/1e9)
-            +"   ·   全程保存约 "+cfg.length()*WaveFile.BYTES_MS/1000000+" MB");
         stats.setText("不启用相机  ·  请避开他人私密谈话");
-        begin.setText(cfg.delayMin()==0?"开始监听":"开启定时监听");
+        refreshChecks();
         warn.setText(result);
         warn.setVisibility(result==null?View.GONE:View.VISIBLE);
     }
@@ -286,6 +314,7 @@ final class ListenPage extends Ui {
             result=ListenService.lastResult;
             cfg=active?live.config():ListenService.config(store);
             begin.setVisibility(active?View.GONE:View.VISIBLE);
+            checks.setVisibility(active?View.GONE:View.VISIBLE);
             stop.setVisibility(active?View.VISIBLE:View.GONE);
             mark.setVisibility(active?View.VISIBLE:View.GONE);
             controls();
@@ -305,7 +334,7 @@ final class ListenPage extends Ui {
         value.setText(waiting?"倒计时":String.format(Locale.ROOT,"估算 %.1f dB",live.reading().db()));
         plot.setVisibility(waiting?View.GONE:View.VISIBLE);
         plan.setVisibility(waiting?View.VISIBLE:View.GONE);
-        if (waiting) plan.setText("预计 "+Store.clock(System.currentTimeMillis()+live.delay())+" 开始采集");
+        if (waiting) plan.setText(a.getString(R.string.expected_start,Store.clock(System.currentTimeMillis()+live.delay())));
         if (!waiting) plot.update(live.reading().wave());
         sub.setText(waiting?"开始前不采集声音":"剩余 "+Store.duration(cfg.length()-live.elapsed())+"  ·  已保存 "+live.parts()+" 段");
         stats.setText(waiting?"计划时长 "+duration(cfg.durationMin()):"自动候选 "+live.automatic()+"  ·  手动 "+live.manual()
@@ -316,8 +345,9 @@ final class ListenPage extends Ui {
                 :"当前可回溯 "+live.buffered()/1000+" 秒，未触发的声音不会保存";
             if (SystemClock.elapsedRealtime()>=lastReport) {
                 lastReport=SystemClock.elapsedRealtime()+2000;
-                int battery=a.getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
-                warn.setTag(store.availableBytes()<500L*1024*1024?"剩余空间不足 500 MiB":battery>=0 && battery<=15?"电量仅剩 "+battery+"%":"");
+                BatteryManager bm=a.getSystemService(BatteryManager.class);
+                int battery=bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+                warn.setTag(store.availableBytes()<500L*1024*1024?"剩余空间不足 500 MiB":!bm.isCharging() && battery>=0 && battery<=15?"电量仅剩 "+battery+"%":"");
             }
             if (warn.getTag()!=null && !warn.getTag().toString().isEmpty()) hint=warn.getTag()+" · "+hint;
         }
