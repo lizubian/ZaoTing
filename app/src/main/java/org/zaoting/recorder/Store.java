@@ -132,6 +132,34 @@ final class Store {
         }
     }
     private static final String STAGED = "materials.staged";
+    private static final String MATTER = "matter:";
+
+    String matter(String key) {
+        return key == null || key.isEmpty() ? "" : prefs.getString(MATTER + key, "");
+    }
+    void setMatter(String key, String name) {
+        if (key == null || key.isEmpty()) return;
+        String clean = name == null ? "" : name.trim();
+        synchronized (Store.class) {
+            SharedPreferences.Editor editor = prefs.edit();
+            if (clean.isEmpty()) editor.remove(MATTER + key);
+            else editor.putString(MATTER + key, clean);
+            editor.apply();
+        }
+    }
+    Map<String, String> matters() {
+        Map<String, String> result = new HashMap<>();
+        prefs.getAll().forEach((k, v) -> {
+            if (k != null && k.startsWith(MATTER) && v instanceof String s && !s.isEmpty()) {
+                result.put(k.substring(MATTER.length()), s);
+            }
+        });
+        return result;
+    }
+    List<String> allMatters() {
+        TreeSet<String> set = new TreeSet<>(matters().values());
+        return new ArrayList<>(set);
+    }
 
     Set<String> staged() {
         Set<String> saved = prefs.getStringSet(STAGED, null);
@@ -167,7 +195,9 @@ final class Store {
         synchronized (Store.class) {
             if (locked(c) || !c.delete()) return false;
             Set<String> set = staged();
-            SharedPreferences.Editor editor = prefs.edit().remove("lock:"+c.file.getName());
+            SharedPreferences.Editor editor = prefs.edit()
+                .remove("lock:"+c.file.getName())
+                .remove(MATTER+c.file.getName());
             if (set.remove(c.file.getName())) editor.putStringSet(STAGED, set);
             editor.apply();
             return true;

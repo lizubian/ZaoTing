@@ -16,4 +16,6 @@
     <string name="session_missing_suffix">" · 缺失 %1$d 段"</string>
     <string name="segment_gap_notice">本段结束 · 与下一段间隔 %1$s（真实空缺，未补造声音）</string>
     <string name="span_exporting">正在核对原片并导出跨段 ZIP…</string>
+    <string name="material_item_label">%1$s  %2$s%3$s%4$s</string>
+    <string name="confirm_full_originals">我已核对并确认附带完整原片文件（ZIP 未加密，含完整声音/画面）</string>
 </resources>

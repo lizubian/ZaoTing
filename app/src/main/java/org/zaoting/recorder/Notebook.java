@@ -49,6 +49,8 @@ final class Notebook extends Ui {
             existing==null?"":existing.detail(),contact?"谁采取了什么措施，约定何时回复":"描述实际听到的声音与起止时间",3,1800);
         EditText result=field(p,contact?"工单号、回执及跟进计划":"对生活、工作或学习的影响",
             existing==null?"":existing.result(),contact?"未收到回执可留空":"如 被惊醒两次，关窗后仍可听到",2,800);
+        EditText matterField=field(p,"所属事项（选填，用于多晚归类）",
+            existing==null?"":store.matter(existing.id()),"如 卧室夜间撞击",1,24);
         put(p,button("保存手记",DARK,WHITE,0,15,()->{
             String place=where.getText().toString().trim(),content=detail.getText().toString().trim();
             if (place.isEmpty()) { where.setError(contact?"请填写沟通对象":"请填写地点"); return; }
@@ -56,14 +58,16 @@ final class Notebook extends Ui {
             long now=System.currentTimeMillis();
             if (date.getTimeInMillis()>now) { toast("发生时间不能晚于现在"); return; }
             String kind=contact?CONTACT:recurrence.isChecked()?AGAIN:INCIDENT;
-            Journal.save(store,new Note(existing==null?"note:"+UUID.randomUUID():existing.id(),
-                date.getTimeInMillis(),now,kind,place,content,result.getText().toString().trim()));
+            String id=existing==null?"note:"+UUID.randomUUID():existing.id();
+            Journal.save(store,new Note(id,date.getTimeInMillis(),now,kind,place,content,result.getText().toString().trim()));
+            store.setMatter(id,matterField.getText().toString());
             sheet.dialog.dismiss();
             refresh.run();
             toast("已保存到本机档案");
         }),48,15);
         if (existing!=null) put(p,button("删除手记",WHITE,RED,LINE,14,()->confirm("删除此手记？","无法恢复，已导出的材料不受影响。","删除",()->{
             store.prefs.edit().remove(existing.id()).apply();
+            store.setMatter(existing.id(),"");
             sheet.dialog.dismiss();
             refresh.run();
         })),46,9);

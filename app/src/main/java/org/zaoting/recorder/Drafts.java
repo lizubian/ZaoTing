@@ -13,6 +13,10 @@ final class Drafts {
     };
 
     static String compose(int kind,List<Entry> entries) {
+        return compose(kind,entries,true);
+    }
+
+    static String compose(int kind,List<Entry> entries,boolean includeLocation) {
         StringBuilder out=new StringBuilder(switch(kind) {
             case 0 -> "您好，我在【地点】听到了【声音特征】，对我的影响是【实际影响】。";
             case 1 -> "关于协助核查及调解噪声问题的请求\n致【物业服务人 / 居委会等】\n我在【具体地点】受到【声音】影响，具体影响为【据实填写】。";
@@ -26,8 +30,15 @@ final class Drafts {
             int n=0;
             for (Entry item:entries) {
                 out.append("〔").append(++n).append("〕").append(Store.stamp(item.time())).append("  ");
-                if (item.note()!=null) out.append(item.note().line());
-                else out.append("设备录制 · ").append(item.title()).append(" ").append(item.clip().place());
+                if (item.note()!=null) {
+                    Journal.Note note=item.note();
+                    if (includeLocation) out.append(note.line());
+                    else out.append(note.kind()).append(" · ").append(note.detail())
+                        .append(note.result().isEmpty()?"":"\n"+note.result());
+                } else {
+                    out.append("设备录制 · ").append(item.title());
+                    if (includeLocation && !item.clip().place().isEmpty()) out.append(" ").append(item.clip().place());
+                }
                 out.append('\n');
             }
         }

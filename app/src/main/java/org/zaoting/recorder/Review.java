@@ -553,7 +553,15 @@ final class Review extends Ui {
     private void more(Store.Clip c) {
         Sheet sheet=new Sheet("原片详情");
         LinearLayout box=sheet.panel;
-        body(box,c.file().getName()+"\n"+c.setup());
+        String currentMatter=store.matter(c.file().getName());
+        body(box,c.file().getName()+"\n"+c.setup()
+            +(currentMatter.isEmpty()?"":"\n所属事项："+currentMatter));
+        put(box,button(currentMatter.isEmpty()?"设置所属事项":"修改所属事项（"+currentMatter+"）",MINT,DARK,0,14,()->
+            input("所属事项（留空清除，用于多晚归类）",currentMatter,"如 卧室夜间撞击",24,v->{
+                store.setMatter(c.file().getName(),v);
+                toast(v.isEmpty()?"已清除所属事项":"已归类至「"+v+"」");
+                sheet.dialog.dismiss();
+            })),44,10);
         body(box,"文件指纹仅用于核对字节。旧原片首次核对会建立当前指纹，不证明录制时间、声源或内容真实。");
         TextView check=body(box,"");
         check.setTextIsSelectable(true);

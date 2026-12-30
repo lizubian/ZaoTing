@@ -64,6 +64,34 @@ final class Evidence {
         }
     }
 
+    static String saveCase(ContentResolver resolver,List<Entry> entries,Map<String,String> matters,
+                           CasePack.ExportMode mode,boolean includeLocation,String draft) throws Exception {
+        String name="ZT-"+System.currentTimeMillis()+".zip";
+        ContentValues values=new ContentValues();
+        values.put(MediaStore.Downloads.DISPLAY_NAME,name);
+        values.put(MediaStore.Downloads.MIME_TYPE,"application/zip");
+        values.put(MediaStore.Downloads.RELATIVE_PATH,"Download/ZaoTing");
+        values.put(MediaStore.Downloads.IS_PENDING,1);
+        Uri uri=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+        if (uri==null) throw new IOException("无法创建下载文件");
+        try {
+            try (OutputStream output=resolver.openOutputStream(uri,"w")) {
+                if (output==null) throw new IOException("无法写入下载目录");
+                try (ZipOutputStream zip=new ZipOutputStream(new BufferedOutputStream(output,262144))) {
+                    CasePack.pack(zip,entries,matters,mode,includeLocation,draft,
+                        (clip,copy)->check(clip,copy,false).digest());
+                }
+            }
+            values.clear();
+            values.put(MediaStore.Downloads.IS_PENDING,0);
+            if (resolver.update(uri,values,null,null)!=1) throw new IOException("保存未完成");
+            return name;
+        } catch (Exception e) {
+            resolver.delete(uri,null,null);
+            throw e;
+        }
+    }
+
     static String save(ContentResolver resolver,List<Entry> entries,String draft) throws Exception {
         String name="ZT-"+System.currentTimeMillis()+".zip";
         ContentValues values=new ContentValues();
