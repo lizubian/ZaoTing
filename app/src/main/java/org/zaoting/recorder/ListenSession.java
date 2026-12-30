@@ -205,6 +205,7 @@ final class ListenSession {
             .append("\nmaxDb=").append(maxDb)
             .append("\noutcome=").append(outcome.name())
             .append("\nstatus=").append(escape(status));
+        if (config.preset()!=SoundGate.PRESET_CLASSIC) out.append("\npreset=").append(config.preset());
         if (minutePeaks.length>0) {
             out.append("\npeaks=");
             for (int i=0;i<minutePeaks.length;i++) {
@@ -230,6 +231,7 @@ final class ListenSession {
         try {
             String id="",status="";
             SoundGate.Config cfg=null;
+            int preset=SoundGate.PRESET_CLASSIC;
             long requested=0,started=0,ended=0,elapsed=0,saved=0;
             int parts=0,recovered=0,auto=0,manual=0;
             double maxDb=0;
@@ -265,6 +267,7 @@ final class ListenSession {
                     case "maxDb" -> maxDb=Double.parseDouble(v);
                     case "outcome" -> outcome=Outcome.valueOf(v);
                     case "status" -> status=unescape(v);
+                    case "preset" -> preset=Integer.parseInt(v);
                     case "peaks" -> {
                         if (!v.isEmpty()) {
                             String[] f=v.split(",",-1);
@@ -286,6 +289,8 @@ final class ListenSession {
                 }
             }
             if (cfg==null) return null;
+            if (preset!=cfg.preset()) cfg=new SoundGate.Config(cfg.mode(),cfg.before(),cfg.after(),
+                cfg.rise(),cfg.durationMin(),cfg.delayMin(),preset);
             return new ListenSession(id,cfg,requested,started,ended,elapsed,saved,parts,recovered,
                 auto,manual,maxDb,outcome,status,periods,refs,peaks);
         } catch (RuntimeException e) {

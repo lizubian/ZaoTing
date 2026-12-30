@@ -8,8 +8,11 @@ final class Signal {
     static final int RATE = 48000;
     static final int BLOCK = 960;
     record Options(int low, int full, int detectLow, int detectFull, int minMs, int correction) {}
-    record Reading(double db, double peak, double blockDb, double impulse, float[] bars, float[] wave) {
-        static final Reading EMPTY = new Reading(0, 0, 0, 0, new float[30], new float[120]);
+    record Reading(double db, double peak, double blockDb, double impulse, float[] bars, float[] wave, double lowDb) {
+        Reading(double db, double peak, double blockDb, double impulse, float[] bars, float[] wave) {
+            this(db, peak, blockDb, impulse, bars, wave, 0);
+        }
+        static final Reading EMPTY = new Reading(0, 0, 0, 0, new float[30], new float[120], 0);
     }
     record Event(long from, long to, double peak) {}
 
@@ -84,12 +87,13 @@ final class Signal {
     }
 
     Reading process(short[] pcm) {
-        double power = 0, oneMs = 0, hit = 0, max = 0, impulse = 0;
+        double power = 0, lowPower = 0, oneMs = 0, hit = 0, max = 0, impulse = 0;
         final double alpha = 1 - Math.exp(-2 * Math.PI * 250 / RATE);
         for (int i = 0; i < BLOCK; i++) {
             double x = pcm[i] / 32768.0;
             bass += alpha * (x - bass);
             bass2 += alpha * (bass - bass2);
+            lowPower += bass2 * bass2;
             double v = (x + detectLow * bass2) * detectGain;
             samples[i] = v;
             max = Math.max(max, Math.abs(v));
@@ -124,7 +128,7 @@ final class Signal {
         float[] wave = new float[120];
         for (int i = 0; i < wave.length; i++)
             wave[i] = (float) (samples[8 * i] / Math.max(.002, max));
-        return new Reading(level(smoothed), hit, level(mean), impulse, spectrum.clone(), wave);
+        return new Reading(level(smoothed), hit, level(mean), impulse, spectrum.clone(), wave, level(lowPower / BLOCK));
     }
 
     private final double[] window;

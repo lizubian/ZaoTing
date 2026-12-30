@@ -139,6 +139,12 @@ final class ListenPage extends Ui {
                 new int[]{10,30,60},new String[]{"10 秒","30 秒","60 秒"}));
         }
         if (cfg.mode()!=SoundGate.MANUAL) {
+            choice(box,"识别预设",SoundGate.PRESETS[cfg.preset()],()->
+                pick("仅影响识别，不改原片 PCM","preset",
+                    new int[]{SoundGate.PRESET_CLASSIC,SoundGate.PRESET_QUIET_NIGHT,SoundGate.PRESET_SENSITIVE},
+                    SoundGate.PRESETS));
+            TextView presetHint=put(box,text(SoundGate.presetDescription(cfg.preset())+" 仅影响识别，不改原片。",12,MUTED,false),WRAP,2);
+            presetHint.setLineSpacing(dp(2),1.05f);
             choice(box,"自适应触发",cfg.rise()==0?"仅固定阈值":"背景 +"+cfg.rise()+" dB",()->
                 pick("背景变化及短促冲击","rise",new int[]{0,8,12,18,24},
                     new String[]{"关闭，仅按固定阈值","灵敏 · +8 dB","标准 · +12 dB","较稳 · +18 dB","保守 · +24 dB"}));
@@ -168,7 +174,30 @@ final class ListenPage extends Ui {
             store.prefs.edit().putString("label",v).putBoolean("location",!v.isEmpty()).apply();
             controls();
         }));
-        put(options,button("了解回溯、触发与隐私   ›",0,GREEN,0,14,this::help),48,5);
+        put(options,button("恢复默认监听参数",GRAY,DARK,0,13,this::resetDefaults),44,8);
+        put(options,button("了解回溯、触发与隐私   ›",0,GREEN,0,14,this::help),48,4);
+    }
+
+    private void resetDefaults() {
+        confirm("恢复默认监听参数？","仅重置监听模式、时长、回溯、触发预设、固定阈值、持续时间与偏移。不会改动分类、地点备注、已有原片或报告。","恢复默认",()->{
+            store.prefs.edit()
+                .putInt("listen.mode",SoundGate.AUTO)
+                .putInt("listen.before",30)
+                .putInt("listen.after",10)
+                .putInt("listen.rise",12)
+                .putInt("listen.duration",480)
+                .putInt("listen.delay",0)
+                .putInt("listen.preset",SoundGate.PRESET_CLASSIC)
+                .putInt("day",55)
+                .putInt("night",45)
+                .putInt("minMs",10)
+                .putInt("correction",0)
+                .apply();
+            cfg=ListenService.config(store);
+            controls();
+            refreshIdle();
+            toast("已恢复默认监听参数");
+        });
     }
 
     private void number(String title,String key,int min,int max,int def) {
@@ -182,7 +211,7 @@ final class ListenPage extends Ui {
         });
     }
     private void help() {
-        info("监听说明","仅在你开启后使用麦克风，不开启相机。延迟期间保持通知，不采集声音。请在合法位置使用，避开私密谈话。\n\n每次保存只回溯尚未写入的声音，刚开启或紧接上一段时可能不足设定时长。重复触发会延长保存，停止或到时立即封装已触发部分。\n\n自适应模式在采集 5 秒后，参考最近 30 秒的较低声级，同时识别短促冲击。固定阈值仍生效。自动候选会误报或漏报，设备估算不能代替测量。\n\nWAV 为 48 kHz 单声道 PCM，关闭应用增益，仍可能受设备处理影响。每小时约 346 MB。空间不足 200 MiB 或未充电且电量不超过 5% 时提前停止。建议接电并先锁屏试录。");
+        info("监听说明","仅在你开启后使用麦克风，不开启相机。延迟期间保持通知，不采集声音。请在合法位置使用，避开私密谈话。\n\n每次保存只回溯尚未写入的声音，刚开启或紧接上一段时可能不足设定时长。重复触发会延长保存，停止或到时立即封装已触发部分。\n\n自适应模式在采集 5 秒后，参考最近 30 秒的较低声级，同时识别短促冲击。固定阈值仍生效。\n\n可选识别预设仅影响是否触发保存，绝不修改留存原片 PCM：\n· 标准（原版）：沿用 v1.2 逻辑。\n· 静室夜间（少误报）：抬高静室相对/冲击下限并要求尖峰对比度，保存期间放慢背景更新，补充持续低频识别；同室存在持续规律呼吸/鼾声时自动适应周期起伏，减少重复误存。若近距离鼾声已超过夜间固定阈值（默认 45 dB），建议将设备靠近门窗/墙面远离床头，并按需将夜间固定阈值调至 48–50 dB。\n· 低频与撞击增强：降低持续低频与持续声门槛，减少漏检。\n自动候选会误报或漏报，设备估算不能代替测量，也不会猜测具体住户或声源。\n\nWAV 为 48 kHz 单声道 PCM，关闭应用增益，仍可能受设备处理影响。每小时约 346 MB。空间不足 200 MiB 或未充电且电量不超过 5% 时提前停止。建议接电并先锁屏试录。");
     }
     private void backgroundHelp() {
         confirm("准备长时间监听","先试录 1 分钟，切到桌面或锁屏，再到档案回放。系统可能在省电或后台受限时中断录音。\n\n华为设备可在系统设置里搜索「应用启动管理」，检查是否允许噪停记录在后台活动。请保持通知开启，勿从最近任务中清理应用。\n\n只能检查系统公开的限制，无法保证整夜运行。","应用设置",()->RecordingAccess.details(this));
@@ -338,7 +367,8 @@ final class ListenPage extends Ui {
             +(live.background()<0?"":"  ·  背景约 "+live.background()+" dB"));
         String hint="";
         if (!waiting) {
-            hint=live.saving()?"本段触发原因  ·  "+(live.reason().isEmpty()?"连续录音":live.reason())
+            String why=live.reason().isEmpty()?"连续录音":live.reason();
+            hint=live.saving()?"本段触发原因 · "+why+"（"+SoundGate.explainReason(why)+"）"
                 :"当前可回溯 "+live.buffered()/1000+" 秒，未触发的声音不会保存";
             if (SystemClock.elapsedRealtime()>=lastReport) {
                 lastReport=SystemClock.elapsedRealtime()+2000;

@@ -31,7 +31,8 @@ public final class ListenService extends Service {
     static SoundGate.Config config(Store store) {
         return new SoundGate.Config(store.prefs.getInt("listen.mode",0),store.prefs.getInt("listen.before",30),
             store.prefs.getInt("listen.after",10),store.prefs.getInt("listen.rise",12),
-            store.prefs.getInt("listen.duration",480),store.prefs.getInt("listen.delay",0));
+            store.prefs.getInt("listen.duration",480),store.prefs.getInt("listen.delay",0),
+            store.prefs.getInt("listen.preset",SoundGate.PRESET_CLASSIC));
     }
     static void reserve(SoundGate.Config cfg) {
         lastResult=null;
