@@ -5,7 +5,29 @@ import java.util.*;
 /** Checkpoints contain counts and timing only. Unsaved samples never leave the ring buffer. */
 final class ListenLog {
     static final String OPEN="audio.pending", PREFIX="audio.report.";
-    record Report(String key,String text) {}
+    record Report(String key,String raw,ListenSession session) {
+        Report(String key,String raw) {
+            this(key,raw,ListenSession.decode(raw));
+        }
+        String text() {
+            return session!=null?session.toSummaryText():raw;
+        }
+        boolean structured() {
+            return session!=null;
+        }
+    }
+    record Recovery(String status,String report) {}
+
+    static String nextKey(Set<String> keys,long now) {
+        long stamp=now;
+        while (keys.contains(PREFIX+stamp)) stamp++;
+        return PREFIX+stamp;
+    }
+
+    private static long keyTime(String key) {
+        try { return Long.parseLong(key.substring(PREFIX.length())); }
+        catch (RuntimeException e) { return Long.MIN_VALUE; }
+    }
 
     private static String precise(long ms) {
         return Store.duration(ms)+String.format(Locale.ROOT,".%03d",ms%1000);
@@ -34,26 +56,44 @@ final class ListenLog {
         return body.toString();
     }
 
+    static Recovery recovered(String checkpoint,int segments) {
+        int count=Math.max(0,segments);
+        if (checkpoint==null && count==0) return null;
+        String status="上次监听异常中断，原因未知。恢复 "+count+" 段，未落盘的声音无法恢复。";
+        return new Recovery(status,status+(checkpoint==null?"":"\n以下为最后检查点，实际结束时间及计数可能不同。\n"+checkpoint));
+    }
+
+    static List<Report> all(Map<String,?> entries) {
+        List<Report> reports=new ArrayList<>();
+        entries.forEach((k,v)->{
+            if (k!=null && k.startsWith(PREFIX) && v!=null) reports.add(new Report(k,v.toString()));
+        });
+        reports.sort(Comparator.comparingLong((Report r)->keyTime(r.key())).thenComparing(Report::key).reversed());
+        return reports;
+    }
+
     static void finish(Store store,String text) {
-        if (!store.prefs.edit().remove(OPEN).putString(PREFIX+System.currentTimeMillis(),text).commit())
+        String key=nextKey(store.prefs.getAll().keySet(),System.currentTimeMillis());
+        if (!store.prefs.edit().remove(OPEN).putString(key,text).commit())
             android.util.Log.w("Audio","未能持久保存监听报告");
     }
 
     static String recover(Store store) {
         String last=store.prefs.getString(OPEN,null);
-        int recovered=WaveTarget.recover(store);
-        if (last==null && recovered==0) return null;
-        String status="上次监听异常中断，原因未知。恢复 "+recovered+" 段，未落盘的声音无法恢复。";
-        finish(store,status+(last==null?"":"\n以下为最后检查点，实际结束时间及计数可能不同。\n"+last));
-        return status;
+        List<ListenSession.RecoveredPart> parts=WaveTarget.recoverParts(store);
+        if (last==null && parts.isEmpty()) return null;
+        ListenSession structured=ListenSession.recover(last,parts,System.currentTimeMillis());
+        if (structured!=null) {
+            finish(store,structured.encode());
+            return structured.status();
+        }
+        Recovery result=recovered(last,parts.size());
+        if (result==null) return null;
+        finish(store,result.report());
+        return result.status();
     }
 
     static List<Report> all(Store store) {
-        List<Report> reports=new ArrayList<>();
-        store.prefs.getAll().forEach((k,v)->{
-            if (k.startsWith(PREFIX)) reports.add(new Report(k,v.toString()));
-        });
-        reports.sort(Comparator.comparing(Report::key).reversed());
-        return reports;
+        return all(store.prefs.getAll());
     }
 }

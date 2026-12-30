@@ -85,6 +85,15 @@ public final class MainActivity extends Activity {
             : lock || page==2 ? ActivityInfo.SCREEN_ORIENTATION_LOCKED : ActivityInfo.SCREEN_ORIENTATION_USER;
         if (getRequestedOrientation()!=mode && !isInMultiWindowMode()) setRequestedOrientation(mode);
     }
+    boolean closePlayer() { return home.closePlayer(); }
+    void openSession(ListenSession session,int segmentIndex,int atMs,boolean autoPlay) {
+        go(4);
+        home.openSession(session,segmentIndex,atMs,autoPlay);
+    }
+    void openSessionSpan(ListenSession session) {
+        go(4);
+        home.openSessionSpan(session);
+    }
     void go(int next) {
         if (next==2 && ListenService.live!=null) next=5;
         if (listen!=null) { listen.pause(); listen=null; }

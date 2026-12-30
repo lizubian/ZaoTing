@@ -53,7 +53,12 @@ final class Store {
     }
 
     record Clip(File file, long start, long length, String type, String place,
-                int part, List<Signal.Event> events, List<Long> marks, String setup) {
+                int part, List<Signal.Event> events, List<Long> marks, String setup,
+                String session, long offset) {
+        Clip(File file, long start, long length, String type, String place,
+             int part, List<Signal.Event> events, List<Long> marks, String setup) {
+            this(file, start, length, type, place, part, events, marks, setup, "", -1L);
+        }
         boolean audio() { return file.getName().endsWith(".wav"); }
         File meta() { return new File(file.getPath() + ".json"); }
         File baseline() { return new File(file.getPath()+".sha256"); }
@@ -70,6 +75,8 @@ final class Store {
             JSONObject json = new JSONObject().put("time",start).put("length",length)
                 .put("type",type).put("location",place).put("part",part).put("events",rows)
                 .put("marks",new JSONArray(marks)).put("setup",setup);
+            if (session!=null && !session.isEmpty()) json.put("session",session);
+            if (offset>=0) json.put("offset",offset);
             AtomicFile out = new AtomicFile(meta());
             FileOutputStream stream = out.startWrite();
             try {
@@ -95,7 +102,8 @@ final class Store {
             if (manual!=null) for (int i=0;i<manual.length();i++) marks.add(manual.getLong(i));
             return new Clip(new File(path.substring(0,path.length()-5)), j.getLong("time"),
                 j.getLong("length"), j.getString("type"), j.getString("location"),
-                j.getInt("part"),events,marks,j.optString("setup","旧版录制，未记录具体参数"));
+                j.getInt("part"),events,marks,j.optString("setup","旧版录制，未记录具体参数"),
+                j.optString("session",""),j.optLong("offset",-1L));
         }
     }
 
@@ -123,10 +131,45 @@ final class Store {
             prefs.edit().putBoolean("lock:"+c.file.getName(),on).apply();
         }
     }
+    private static final String STAGED = "materials.staged";
+
+    Set<String> staged() {
+        Set<String> saved = prefs.getStringSet(STAGED, null);
+        return saved == null ? new HashSet<>() : new HashSet<>(saved);
+    }
+    boolean isStaged(Clip c) {
+        return c != null && staged().contains(c.file.getName());
+    }
+    void stage(Clip c) {
+        if (c == null) return;
+        synchronized (Store.class) {
+            Set<String> set = staged();
+            if (set.add(c.file.getName())) prefs.edit().putStringSet(STAGED, set).apply();
+        }
+    }
+    boolean toggleStage(Clip c) {
+        if (c == null) return false;
+        synchronized (Store.class) {
+            Set<String> set = staged();
+            boolean added = set.add(c.file.getName());
+            if (!added) set.remove(c.file.getName());
+            prefs.edit().putStringSet(STAGED, set).apply();
+            return added;
+        }
+    }
+    void clearStaged() {
+        synchronized (Store.class) {
+            prefs.edit().remove(STAGED).apply();
+        }
+    }
+
     boolean remove(Clip c) {
         synchronized (Store.class) {
             if (locked(c) || !c.delete()) return false;
-            prefs.edit().remove("lock:"+c.file.getName()).apply();
+            Set<String> set = staged();
+            SharedPreferences.Editor editor = prefs.edit().remove("lock:"+c.file.getName());
+            if (set.remove(c.file.getName())) editor.putStringSet(STAGED, set);
+            editor.apply();
             return true;
         }
     }

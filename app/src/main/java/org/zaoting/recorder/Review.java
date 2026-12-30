@@ -17,12 +17,17 @@ final class Review extends Ui {
     private final LinearLayout list,player;
     private final FrameLayout pane;
     private final VideoView video;
-    private final TextView stamp, time, progress;
-    private TextView play;
+    private final TextView stamp, time, progress, sessionBar;
+    private TextView play, anchorToggle, stageBtn, spanBtn;
+    private final LinearLayout seekRow;
     private final TextView saveCopy,audioLabel;
     private final Envelope amplitude;
     private final Timeline timeline;
     private Store.Clip current;
+    private SessionIndex activeIndex;
+    private int activeSeg=-1;
+    private boolean showAutoAnchors;
+    private String sessionFilterId;
     private boolean ready, dragging, writing, active;
     private int resumeAt, shown=12;
 
@@ -44,6 +49,8 @@ final class Review extends Ui {
         pane.addView(audioLabel,new FrameLayout.LayoutParams(FILL,dp(38)));
         stamp=put(p,center("",11,MUTED,false),25,0);
         stamp.setVisibility(View.GONE);
+        sessionBar=put(p,center("",12,GREEN,true),WRAP,2);
+        sessionBar.setVisibility(View.GONE);
         LinearLayout controls=put(p,col(),WRAP,10);
         controls.setBackground(bg(PANEL,7,0));
         pad(controls,9,4);
@@ -60,7 +67,17 @@ final class Review extends Ui {
                 dragging=false;
             }
         });
-        LinearLayout r=put(p,row(),48,13);
+        seekRow=put(p,row(),40,8);
+        seekRow.setVisibility(View.GONE);
+        anchorToggle=flex(seekRow,button("手动",DARK,WHITE,0,12,()->{
+            showAutoAnchors=!showAutoAnchors;
+            updateAnchorToggle();
+        }),FILL,0);
+        flex(seekRow,button("上一处",MINT,DARK,0,12,()->jumpAnchor(false)),FILL,5);
+        flex(seekRow,button("-10s",GRAY,DARK,0,12,()->stepPlayback(-10000)),FILL,5);
+        flex(seekRow,button("+10s",GRAY,DARK,0,12,()->stepPlayback(10000)),FILL,5);
+        flex(seekRow,button("下一处",MINT,DARK,0,12,()->jumpAnchor(true)),FILL,5);
+        LinearLayout r=put(p,row(),48,10);
         play=flex(r,button("播放",DARK,WHITE,0,15,()->{
             if (!chosen() || !ready) return;
             if (CaptureService.activeReading!=null || ListenService.live!=null) {toast("请先停止录制，避免回放声音被录入");return;}
@@ -71,13 +88,27 @@ final class Review extends Ui {
             }
             play.setText(video.isPlaying()?"暂停":"播放");
         }),FILL,0);
-        saveCopy=flex(r,button("存相册",MINT,DARK,0,15,()->{
+        saveCopy=flex(r,button("存相册",MINT,DARK,0,14,()->{
             if (chosen()) export(current,Collections.singletonList(null));
-        }),FILL,8);
+        }),FILL,6);
         flex(r,button("导出片段",MINT,DARK,0,14,()->{
             if (chosen()) cuts(current);
-        }),FILL,8);
-        put(p,button("收起播放器",WHITE,DARK,LINE,14,this::unload),44,8);
+        }),FILL,6);
+        LinearLayout r2=put(p,row(),42,8);
+        stageBtn=flex(r2,button("加入材料",MINT,DARK,0,13,()->{
+            if (!chosen()) return;
+            boolean added=store.toggleStage(current);
+            updateStageBtn();
+            toast(added?"已加入材料预选，前往「整理材料」可导出":"已从材料预选移除");
+        }),FILL,0);
+        spanBtn=flex(r2,button("跨段导出",GREEN,WHITE,0,13,()->{
+            if (activeIndex==null || activeSeg<0 || activeSeg>=activeIndex.segments.size()) return;
+            SessionIndex.Segment seg=activeIndex.segments.get(activeSeg);
+            int pos=ready?video.getCurrentPosition():resumeAt;
+            exportSpan(activeIndex,seg.sessionOffsetMs()+Math.max(0,pos));
+        }),FILL,6);
+        spanBtn.setVisibility(View.GONE);
+        flex(r2,button("收起播放器",WHITE,DARK,LINE,13,this::unload),FILL,6);
         LinearLayout parent=(LinearLayout)player.getParent();
         progress=put(parent,center("",12,ORANGE,false),WRAP,10);
         pad(progress,7,8);
@@ -89,7 +120,8 @@ final class Review extends Ui {
     void resume() {
         active=true;
         refresh();
-        if (current!=null && current.file().isFile() && CaptureService.activeReading==null && ListenService.live==null) load(current,resumeAt,false);
+        if (current!=null && current.file().isFile() && CaptureService.activeReading==null && ListenService.live==null)
+            loadInternal(current,resumeAt,false,activeIndex,activeSeg);
         else if (current!=null) unload();
     }
     void suspend() {
@@ -106,6 +138,8 @@ final class Review extends Ui {
     void unload() {
         player.setVisibility(View.GONE);
         current=null;
+        activeIndex=null;
+        activeSeg=-1;
         timeline.clip=null;
         ready=false;
         video.stopPlayback();
@@ -113,6 +147,9 @@ final class Review extends Ui {
         pane.getLayoutParams().height=dp(145);
         pane.requestLayout();
         stamp.setVisibility(View.GONE);
+        sessionBar.setVisibility(View.GONE);
+        seekRow.setVisibility(View.GONE);
+        spanBtn.setVisibility(View.GONE);
         play.setText("播放");
         timeline.setProgress(0);
         timeline.invalidate();
@@ -137,20 +174,82 @@ final class Review extends Ui {
     }
     void history() { scroll.post(()->scroll.smoothScrollTo(0,list.getTop())); }
 
+    void loadSession(ListenSession session,int segIndex,int at,boolean autoPlay) {
+        SessionIndex index=SessionIndex.build(session,store.list());
+        if (segIndex<0 || segIndex>=index.segments.size()) {
+            toast("该分段原片已不在本机");
+            return;
+        }
+        sessionFilterId=session.id();
+        shown=12;
+        filter=1;
+        refresh();
+        SessionIndex.Segment seg=index.segments.get(segIndex);
+        showAutoAnchors=index.manualAnchors.isEmpty() && !index.autoAnchors.isEmpty();
+        loadInternal(seg.clip(),at,autoPlay,index,segIndex);
+    }
+
+    void openSpanForSession(ListenSession session) {
+        SessionIndex index=SessionIndex.build(session,store.list());
+        if (index.segments.isEmpty()) {
+            toast("本次监听没有可导出的本机原片");
+            return;
+        }
+        long center=index.segments.get(0).sessionOffsetMs()+index.segments.get(0).clip().length()/2;
+        if (!index.manualAnchors.isEmpty()) center=index.manualAnchors.get(0).sessionOffsetMs();
+        else if (!index.autoAnchors.isEmpty()) center=index.autoAnchors.get(0).sessionOffsetMs();
+        exportSpan(index,center);
+    }
+
     void load(Store.Clip c,int at,boolean autoPlay) {
+        SessionIndex foundIndex=null;
+        int foundSeg=-1;
+        if (c.audio() && !c.session().isEmpty()) {
+            for (ListenLog.Report rep:ListenLog.all(store)) {
+                if (rep.structured() && c.session().equals(rep.session().id())) {
+                    foundIndex=SessionIndex.build(rep.session(),store.list());
+                    foundSeg=foundIndex.segmentIndexOf(c);
+                    break;
+                }
+            }
+            showAutoAnchors=foundIndex!=null
+                ?foundIndex.manualAnchors.isEmpty() && !foundIndex.autoAnchors.isEmpty()
+                :c.marks().isEmpty() && !c.events().isEmpty();
+        } else if (c.audio()) {
+            showAutoAnchors=c.marks().isEmpty() && !c.events().isEmpty();
+        }
+        loadInternal(c,at,autoPlay,foundIndex,foundSeg);
+    }
+
+    private void loadInternal(Store.Clip c,int at,boolean autoPlay,SessionIndex index,int segIndex) {
         if (CaptureService.activeReading!=null || ListenService.live!=null) {toast("请先停止录制再回放");return;}
         if (!c.file().exists()) { toast("文件已不存在"); refresh(); return; }
         unload();
         player.setVisibility(View.VISIBLE);
         current=c;
-        resumeAt=at;
+        activeIndex=index;
+        activeSeg=segIndex;
+        resumeAt=Math.max(0,at);
         timeline.clip=c;
         stamp.setText(a.getString(R.string.part_info,Store.stamp(c.start()),c.part(),c.marks().size(),c.events().size()));
         stamp.setVisibility(View.VISIBLE);
+        if (activeIndex!=null && activeSeg>=0 && activeSeg<activeIndex.segments.size()) {
+            String missing=activeIndex.missingParts>0?a.getString(R.string.session_missing_suffix,activeIndex.missingParts):"";
+            sessionBar.setText(a.getString(R.string.session_progress,activeSeg+1,activeIndex.segments.size(),missing));
+            sessionBar.setVisibility(View.VISIBLE);
+            spanBtn.setVisibility(activeIndex.segments.size()>=2?View.VISIBLE:View.GONE);
+        } else {
+            sessionBar.setVisibility(View.GONE);
+            spanBtn.setVisibility(View.GONE);
+        }
+        seekRow.setVisibility(c.audio()?View.VISIBLE:View.GONE);
+        updateAnchorToggle();
+        updateStageBtn();
         audioLabel.setVisibility(c.audio()?View.VISIBLE:View.GONE);
         amplitude.setVisibility(c.audio()?View.VISIBLE:View.GONE);
         amplitude.peaks=null;
         if (c.audio()) WRITER.execute(()->{
+            if (current!=c) return;
             try {
                 float[] data=WaveFile.envelope(c.file(),128);
                 a.runOnUiThread(()->{
@@ -167,14 +266,213 @@ final class Review extends Ui {
             if (current!=c || !active) return;
             ready=true;
             timeline.setMax(Math.max(1,video.getDuration()));
-            mp.seekTo(Math.max(0,at),MediaPlayer.SEEK_CLOSEST);
+            int seekTarget=Math.max(0,Math.min(at,Math.max(0,video.getDuration()-1)));
+            mp.seekTo(seekTarget,MediaPlayer.SEEK_CLOSEST);
             if (autoPlay && CaptureService.activeReading==null && ListenService.live==null) video.start();
             play.setText(autoPlay?"暂停":"播放");
         });
-        video.setOnCompletionListener(mp->play.setText("播放"));
+        video.setOnCompletionListener(mp->{
+            if (current!=c) return;
+            play.setText("播放");
+            if (activeIndex!=null && activeSeg>=0 && activeSeg<activeIndex.segments.size()
+                    && CaptureService.activeReading==null && ListenService.live==null) {
+                SessionIndex.Segment seg=activeIndex.segments.get(activeSeg);
+                if (seg.hasNextContiguous() && activeSeg+1<activeIndex.segments.size()) {
+                    SessionIndex.Segment next=activeIndex.segments.get(activeSeg+1);
+                    toast("已连续衔接至第 "+next.clip().part()+" 段");
+                    loadInternal(next.clip(),0,true,activeIndex,next.index());
+                    return;
+                }
+                if (seg.nextGapMs()>SessionIndex.CONTIGUOUS_TOLERANCE_MS) {
+                    sessionBar.setText(a.getString(R.string.segment_gap_notice,Store.duration(seg.nextGapMs())));
+                    sessionBar.setVisibility(View.VISIBLE);
+                }
+            }
+        });
         video.setOnErrorListener((mp,what,extra)->{toast("播放失败，请检查录制文件");unload();return true;});
         video.setVideoPath(c.file().getAbsolutePath());
         scroll.post(()->scroll.smoothScrollTo(0,0));
+    }
+
+    private void updateAnchorToggle() {
+        anchorToggle.setText(showAutoAnchors?"自动":"手动");
+        anchorToggle.setBackground(bg(showAutoAnchors?ORANGE:DARK,13,0));
+    }
+
+    private void updateStageBtn() {
+        boolean staged=current!=null && store.isStaged(current);
+        stageBtn.setText(staged?"已在材料":"加入材料");
+    }
+
+    private void stepPlayback(long deltaMs) {
+        if (!chosen()) return;
+        int pos=ready?video.getCurrentPosition():resumeAt;
+        boolean playing=ready && video.isPlaying();
+        if (activeIndex!=null && activeSeg>=0 && activeSeg<activeIndex.segments.size()) {
+            SessionIndex.SeekTarget target=activeIndex.stepBy(activeSeg,pos,deltaMs);
+            if (!target.notice().isEmpty()) {
+                sessionBar.setText(target.notice());
+                sessionBar.setVisibility(View.VISIBLE);
+                toast(target.notice());
+            }
+            if (target.crossedSegment()) {
+                SessionIndex.Segment next=activeIndex.segments.get(target.segmentIndex());
+                loadInternal(next.clip(),(int)target.clipOffsetMs(),playing,activeIndex,target.segmentIndex());
+                return;
+            }
+            if (ready) {
+                video.seekTo((int)target.clipOffsetMs());
+                timeline.setProgress((int)target.clipOffsetMs());
+                updateTime((int)target.clipOffsetMs());
+            }
+            return;
+        }
+        int nextPos=(int)Math.max(0,Math.min(current.length(),pos+deltaMs));
+        if (ready) {
+            video.seekTo(nextPos);
+            timeline.setProgress(nextPos);
+            updateTime(nextPos);
+        }
+    }
+
+    private void jumpAnchor(boolean forward) {
+        if (!chosen()) return;
+        int pos=ready?video.getCurrentPosition():resumeAt;
+        boolean playing=ready && video.isPlaying();
+        if (activeIndex!=null && activeSeg>=0 && activeSeg<activeIndex.segments.size()) {
+            SessionIndex.Segment seg=activeIndex.segments.get(activeSeg);
+            long currentOffset=seg.sessionOffsetMs()+pos;
+            List<SessionIndex.Anchor> list=showAutoAnchors?activeIndex.autoAnchors:activeIndex.manualAnchors;
+            SessionIndex.Anchor target=forward
+                ?SessionIndex.nextAnchor(list,currentOffset)
+                :SessionIndex.previousAnchor(list,currentOffset);
+            if (target==null) {
+                toast((forward?"后面没有":"前面没有")+(showAutoAnchors?"自动候选":"手动标记"));
+                return;
+            }
+            int at=(int)Math.max(0,target.clipOffsetMs()-3000);
+            if (target.segmentIndex()!=activeSeg) {
+                loadInternal(target.clip(),at,playing,activeIndex,target.segmentIndex());
+                toast("已跳至第 "+target.clip().part()+" 段 · "+Store.clock(target.wallTimeMs()));
+            } else if (ready) {
+                video.seekTo(at);
+                timeline.setProgress(at);
+                updateTime(at);
+            }
+            return;
+        }
+        List<Long> offsets=new ArrayList<>();
+        if (showAutoAnchors) for (Signal.Event e:current.events()) offsets.add(e.from());
+        else offsets.addAll(current.marks());
+        Collections.sort(offsets);
+        Long target=null;
+        if (forward) {
+            for (long ms:offsets) if (ms>pos+250) { target=ms; break; }
+        } else {
+            for (long ms:offsets) if (ms<pos-250) target=ms; else break;
+        }
+        if (target==null) {
+            toast((forward?"本段后面没有":"本段前面没有")+(showAutoAnchors?"自动候选":"手动标记"));
+            return;
+        }
+        int at=(int)Math.max(0,target-3000);
+        if (ready) {
+            video.seekTo(at);
+            timeline.setProgress(at);
+            updateTime(at);
+        }
+    }
+
+    private void exportSpan(SessionIndex index,long centerOffsetMs) {
+        if (writing) {toast("正在导出，请稍候");return;}
+        long start=index.session.startedMs();
+        long defaultFrom=Math.max(0,centerOffsetMs-15000);
+        long defaultTo=Math.min(index.windowEndMs,Math.max(defaultFrom+1000,centerOffsetMs+15000));
+        Sheet sheet=new Sheet("跨段导出（只读副本）");
+        LinearLayout p=sheet.panel;
+        body(p,"将按会话时刻裁剪涉及的原片，只读不修改源文件。若跨真实空缺，会拆分为多段独立 WAV 并注明缺口，绝不补造声音。");
+        EditText fromField=field(p,"起始时刻（HH:mm:ss）",Store.clock(start+defaultFrom),"如 02:12:45",1,8);
+        EditText toField=field(p,"结束时刻（HH:mm:ss）",Store.clock(start+defaultTo),"如 02:13:15",1,8);
+        LinearLayout buttons=put(p,row(),46,12);
+        TextView preview=put(p,text("点击上方「预览涉及片段」核对源文件、偏移和缺口。",13,MUTED,false),WRAP,10);
+        preview.setBackground(bg(PAPER,10,LINE));
+        preview.setLineSpacing(dp(3),1.05f);
+        pad(preview,10,8);
+        flex(buttons,button("预览涉及片段",MINT,DARK,0,14,()->{
+            SessionIndex.SpanPlan plan=resolveSpanPlan(index,fromField.getText().toString().trim(),
+                toField.getText().toString().trim());
+            if (plan==null) { toast("请输入有效的 HH:mm:ss 时段"); return; }
+            if (plan.isEmpty()) { preview.setText("所选时段没有可导出的本机原片。"); return; }
+            preview.setText(plan.manifest(index.session,Collections.emptyMap()));
+        }),FILL,0);
+        flex(buttons,button("导出 ZIP",GREEN,WHITE,0,14,()->{
+            SessionIndex.SpanPlan plan=resolveSpanPlan(index,fromField.getText().toString().trim(),
+                toField.getText().toString().trim());
+            if (plan==null) { toast("请输入有效的 HH:mm:ss 时段"); return; }
+            if (plan.isEmpty()) { toast("所选时段没有可导出的本机原片"); return; }
+            long approxBytes=plan.exportedMs()*WaveFile.BYTES_MS;
+            if (store.availableBytes()<approxBytes+Store.RESERVE) { toast("剩余空间不足，请先腾出空间"); return; }
+            writing=true;
+            sheet.dialog.dismiss();
+            progress.setVisibility(View.VISIBLE);
+            progress.setText(R.string.span_exporting);
+            WRITER.execute(()->{
+                try {
+                    String name=Exports.saveSpan(a.getContentResolver(),index.session,plan);
+                    a.runOnUiThread(()->{
+                        writing=false;
+                        String msg="已导出跨段副本：Download/ZaoTing/"+name;
+                        progress.setText(msg);
+                        toast("跨段导出完成");
+                    });
+                } catch (Exception ex) {
+                    android.util.Log.e("Export","Span",ex);
+                    a.runOnUiThread(()->{
+                        writing=false;
+                        String msg="跨段导出未完成："+ex.getMessage();
+                        progress.setText(msg);
+                        toast(msg);
+                    });
+                }
+            });
+        }),FILL,8);
+        sheet.show();
+    }
+
+    private static SessionIndex.SpanPlan resolveSpanPlan(SessionIndex index,String fromClock,String toClock) {
+        try {
+            long start=index.session.startedMs();
+            long fromWall=parseClockInSession(index,fromClock);
+            long toWall=parseClockInSession(index,toClock);
+            if (fromWall<0 || toWall<0) return null;
+            if (toWall<=fromWall) toWall+=86_400_000L;
+            if (toWall<=fromWall) return null;
+            return index.planSpan(Math.max(0,fromWall-start),Math.min(index.windowEndMs,toWall-start));
+        } catch (RuntimeException e) { return null; }
+    }
+
+    private static long parseClockInSession(SessionIndex index,String clock) {
+        String[] parts=clock.split(":",-1);
+        if (parts.length!=3) return -1;
+        int h=Integer.parseInt(parts[0]),m=Integer.parseInt(parts[1]),s=Integer.parseInt(parts[2]);
+        if (h<0 || h>23 || m<0 || m>59 || s<0 || s>59) return -1;
+        long start=index.session.startedMs();
+        long end=start+index.windowEndMs;
+        long[] shifts={-86_400_000L,0L,86_400_000L};
+        long best=-1,bestDist=Long.MAX_VALUE;
+        for (long shift:shifts) {
+            Calendar c=Calendar.getInstance();
+            c.setTimeInMillis(start+shift);
+            c.set(Calendar.HOUR_OF_DAY,h);
+            c.set(Calendar.MINUTE,m);
+            c.set(Calendar.SECOND,s);
+            c.set(Calendar.MILLISECOND,0);
+            long cand=c.getTimeInMillis();
+            if (cand>=start && cand<=end) return cand;
+            long dist=cand<start?start-cand:cand-end;
+            if (dist<bestDist) { bestDist=dist; best=cand; }
+        }
+        return best;
     }
 
     private int filter;
@@ -198,6 +496,19 @@ final class Review extends Ui {
             case 4 -> item.clip()==null || !store.locked(item.clip());
             default -> false;
         });
+        if (sessionFilterId!=null) {
+            String sid=sessionFilterId;
+            all.removeIf(item->item.clip()==null || !sid.equals(item.clip().session()));
+            LinearLayout banner=put(list,row(),42,8);
+            banner.setBackground(bg(MINT,12,0));
+            pad(banner,12,0);
+            flex(banner,text("仅看本次监听（共 "+all.size()+" 段）",13,DARK,true),FILL,0);
+            add(banner,button("显示全部",WHITE,DARK,LINE,12,()->{
+                sessionFilterId=null;
+                shown=12;
+                refresh();
+            }),68,32,0,0,6);
+        }
         if (all.isEmpty()) {
             LinearLayout box=card(list,16);
             put(box,text("这里还没有记录",17,INK,true),WRAP,0);

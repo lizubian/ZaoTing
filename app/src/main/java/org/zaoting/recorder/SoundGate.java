@@ -107,12 +107,18 @@ final class SoundGate {
         Period(long begin) { this.begin=begin; }
     }
     final List<Period> periods=new ArrayList<>();
+    private final List<Integer> minutePeaks=new ArrayList<>();
     long elapsed,savedMs;
     int parts,automatic,manual;
     boolean saving;
     double maxDb;
     String reason="";
     int buffered() { return ring.duration(); }
+    int[] minutePeaks() {
+        int[] copy=new int[minutePeaks.size()];
+        for (int i=0;i<copy.length;i++) copy[i]=minutePeaks.get(i);
+        return copy;
+    }
 
     SoundGate(Config cfg,Target target) { this(cfg,target,600000); }
     SoundGate(Config cfg,Target target,long segment) {
@@ -143,6 +149,9 @@ final class SoundGate {
         if (elapsed%3600000==0) periods.add(new Period(elapsed));
         Period period=periods.get(periods.size()-1);
         period.peak=Math.max(period.peak,reading.db());
+        if (elapsed%60000==0) minutePeaks.add(0);
+        int mi=minutePeaks.size()-1;
+        minutePeaks.set(mi,Math.max(minutePeaks.get(mi),Math.min(120,Math.max(0,(int)Math.round(reading.db())))));
         boolean hit=!trigger.isEmpty();
         if (hit || mark) {
             until=elapsed+FRAME+cfg.after*1000L;

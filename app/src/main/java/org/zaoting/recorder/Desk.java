@@ -93,6 +93,12 @@ final class Desk extends Ui {
         if (recent!=null) redraw();
     }
     boolean closePlayer() { return archive!=null && archive.closePlayer(); }
+    void openSession(ListenSession session,int segmentIndex,int atMs,boolean autoPlay) {
+        if (archive!=null) archive.loadSession(session,segmentIndex,atMs,autoPlay);
+    }
+    void openSessionSpan(ListenSession session) {
+        if (archive!=null) archive.openSpanForSession(session);
+    }
 
     private void dashboard(LinearLayout p) {
         boolean compact=wide() && shortWindow();

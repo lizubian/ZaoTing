@@ -7,6 +7,7 @@ import android.media.*;
 import android.os.*;
 import android.util.Log;
 import java.io.*;
+import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class ListenService extends Service {
@@ -103,13 +104,17 @@ public final class ListenService extends Service {
 
     @SuppressLint("MissingPermission")
     private void runSession(SoundGate.Config cfg) {
+        String sessionId=ListenSession.newId();
         long request=System.currentTimeMillis(),start=0;
         long deadline=SystemClock.elapsedRealtime()+cfg.delayMin()*60000L;
         SoundGate gate=null;
+        WaveTarget target=null;
         AudioRecord mic=null;
         String result="已手动停止";
         try {
-            if (!store.prefs.edit().putString(ListenLog.OPEN,ListenLog.summary(request,0,cfg,null,"等待开始")).commit())
+            ListenSession waiting=ListenSession.fromGate(sessionId,request,0,request,cfg,null,
+                ListenSession.Outcome.PENDING,"等待开始",Collections.emptyList());
+            if (!store.prefs.edit().putString(ListenLog.OPEN,waiting.encode()).commit())
                 throw new IOException("无法保存监听状态");
             long update=0;
             while (!stopped && SystemClock.elapsedRealtime()<deadline) {
@@ -136,7 +141,8 @@ public final class ListenService extends Service {
             if (mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING) throw new IOException("麦克风被占用");
             start=System.currentTimeMillis();
             long origin=SystemClock.elapsedRealtime();
-            gate=new SoundGate(cfg,new WaveTarget(store,start,cfg));
+            target=new WaveTarget(store,start,cfg,sessionId);
+            gate=new SoundGate(cfg,target);
             Signal signal=new Signal(new Signal.Options(0,0,0,0,store.prefs.getInt("minMs",10),store.prefs.getInt("correction",0)));
             short[] samples=new short[Signal.BLOCK];
             long nextNotify=0,checkpoint=0,lastRead=origin;
@@ -163,7 +169,10 @@ public final class ListenService extends Service {
                     nextNotify=now+5000;
                 }
                 if (now>=checkpoint) {
-                    store.prefs.edit().putString(ListenLog.OPEN,ListenLog.summary(request,start,cfg,gate,"检查点 "+Store.stamp(System.currentTimeMillis()))).apply();
+                    long wall=System.currentTimeMillis();
+                    ListenSession snap=ListenSession.fromGate(sessionId,request,start,wall,cfg,gate,
+                        ListenSession.Outcome.PENDING,"检查点 "+Store.stamp(wall),target.recorded());
+                    store.prefs.edit().putString(ListenLog.OPEN,snap.encode()).apply();
                     checkpoint=now+10000;
                 }
                 int filled=0;
@@ -192,8 +201,11 @@ public final class ListenService extends Service {
             if (mic!=null) mic.release();
             if (gate!=null) try { gate.close(); }
             catch (IOException e) { result="末段写入未完成，请检查可用空间"; }
-            String summary=ListenLog.summary(request,start,cfg,gate,result+" · "+Store.stamp(System.currentTimeMillis()));
-            ListenLog.finish(store,summary);
+            long endTime=System.currentTimeMillis();
+            ListenSession finished=ListenSession.fromGate(sessionId,request,start,endTime,cfg,gate,
+                ListenSession.classify(result,start>0),result+" · "+Store.stamp(endTime),
+                target==null?Collections.emptyList():target.recorded());
+            ListenLog.finish(store,finished.encode());
             String message=result+" · 保存 "+(gate==null?0:gate.parts)+" 段";
             main.post(()->{
                 releaseLock();

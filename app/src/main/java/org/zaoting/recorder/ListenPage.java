@@ -273,9 +273,18 @@ final class ListenPage extends Ui {
         heading(reports,"监听报告");
         for (ListenLog.Report item:list.subList(0,Math.min(3,list.size()))) {
             LinearLayout box=card(reports,10);
-            String[] lines=item.text().split("\n",3);
-            put(box,text(lines[0],14,INK,true),WRAP,0);
-            if (lines.length>1) body(box,lines[1]+"   ›");
+            if (item.structured()) {
+                ListenSession s=item.session();
+                put(box,text(Store.stamp(s.requestedMs())+"  ·  "+SoundGate.MODES[s.mode()],14,INK,true),WRAP,0);
+                String summary=s.startedMs()>0
+                    ?s.outcomeLabel()+" · 采集 "+Store.duration(s.elapsedMs())+" · "+s.parts()+" 段   ›"
+                    :s.outcomeLabel()+" · 未开始采集   ›";
+                body(box,summary);
+            } else {
+                String[] lines=item.text().split("\n",3);
+                put(box,text(lines[0],14,INK,true),WRAP,0);
+                if (lines.length>1) body(box,lines[1]+"   ›");
+            }
             click(box,()->report(item));
         }
         if (list.size()>3) put(reports,button("所有报告  ·  "+list.size(),MINT,DARK,0,14,this::browseReports),45,8);
@@ -284,28 +293,16 @@ final class ListenPage extends Ui {
         List<ListenLog.Report> list=ListenLog.all(store);
         if (list.isEmpty()) { toast("监听结束后自动生成报告"); return; }
         String[] titles=new String[list.size()];
-        for (int i=0;i<list.size();i++) titles[i]=list.get(i).text().split("\n",2)[0];
+        for (int i=0;i<list.size();i++) {
+            ListenLog.Report item=list.get(i);
+            titles[i]=item.structured()
+                ?Store.stamp(item.session().requestedMs())+" · "+SoundGate.MODES[item.session().mode()]+" · "+item.session().outcomeLabel()
+                :item.text().split("\n",2)[0];
+        }
         new AlertDialog.Builder(a).setTitle("监听报告").setItems(titles,(d,i)->report(list.get(i))).show();
     }
     private void report(ListenLog.Report item) {
-        Sheet sheet=new Sheet("监听报告");
-        body(sheet.panel,item.text()).setTextIsSelectable(true);
-        LinearLayout actions=put(sheet.panel,row(),46,14);
-        flex(actions,button("复制报告",MINT,DARK,0,14,()->copy(item.text())),FILL,0);
-        flex(actions,button("导出 TXT",DARK,WHITE,0,14,()->confirm("导出个人监听报告？",
-            "保存到公共下载目录，仅包含本次统计和时间，不附录音。请妥善保管。","导出",()->Evidence.IO.execute(()->{
-                try {
-                    String name=Exports.report(a.getContentResolver(),item.text());
-                    a.runOnUiThread(()->{ if (!a.isDestroyed()) info("已导出报告","Download/ZaoTing/"+name); });
-                } catch (Exception ex) { a.runOnUiThread(()->toast("报告保存失败，请检查剩余空间")); }
-            }))),FILL,8);
-        if (reports!=null) put(sheet.panel,button("前往本机档案",MINT,DARK,0,14,()->{sheet.dialog.dismiss();a.go(4);}),46,9);
-        put(sheet.panel,button("删除此报告",WHITE,RED,0,14,()->confirm("删除报告？","录音文件和已导出材料不受影响。","删除",()->{
-            store.prefs.edit().remove(item.key()).apply();
-            sheet.dialog.dismiss();
-            if (reports!=null) reportList();
-        })),45,7);
-        sheet.show();
+        new ReportSheet(a).show(item,()->{ if (reports!=null) reportList(); },reports!=null);
     }
     private void update() {
         ListenService.State live=ListenService.live;

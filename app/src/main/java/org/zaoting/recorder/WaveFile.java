@@ -2,6 +2,7 @@ package org.zaoting.recorder;
 
 import java.io.*;
 import java.nio.*;
+import java.util.*;
 
 /** Mono 16-bit PCM. Only the compact canonical header written here is used for slicing. */
 final class WaveFile {
@@ -54,6 +55,35 @@ final class WaveFile {
             for(int i=0;i<bins;i++) peaks[i]/=max;
         }
         return peaks;
+    }
+
+    record SliceSource(File wav,Exports.Range range) {}
+
+    static long concat(List<SliceSource> sources,OutputStream out) throws IOException {
+        if (sources==null || sources.isEmpty()) throw new IOException("没有可导出的音频片段");
+        long totalBytes=0;
+        for (SliceSource item:sources) {
+            try (RandomAccessFile source=new RandomAccessFile(item.wav(),"r")) {
+                long durationMs=(source.length()-HEADER)/BYTES_MS;
+                if (!item.range().valid(durationMs)) throw new IOException("音频范围错误");
+                totalBytes+=(item.range().to()-item.range().from())*BYTES_MS;
+            }
+        }
+        out.write(header(totalBytes));
+        byte[] buf=new byte[65536];
+        for (SliceSource item:sources) {
+            try (RandomAccessFile source=new RandomAccessFile(item.wav(),"r")) {
+                source.seek(HEADER+item.range().from()*BYTES_MS);
+                long remain=(item.range().to()-item.range().from())*BYTES_MS;
+                while (remain>0) {
+                    int n=(int)Math.min(remain,buf.length);
+                    source.readFully(buf,0,n);
+                    out.write(buf,0,n);
+                    remain-=n;
+                }
+            }
+        }
+        return totalBytes/BYTES_MS;
     }
 
     static void slice(File wav,Exports.Range range,OutputStream out) throws IOException {

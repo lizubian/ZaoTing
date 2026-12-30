@@ -11,21 +11,33 @@ final class Materials extends Ui {
 
     void choose() {
         List<Entry> all=Journal.all(store);
+        if (all.isEmpty()) { templates(new ArrayList<>()); return; }
+        Set<String> staged=store.staged();
         boolean[] checked=new boolean[all.size()];
         String[] labels=new String[all.size()];
+        int preselected=0;
         for (int i=0;i<all.size();i++) {
             Entry e=all.get(i);
             String detail=e.detail();
             labels[i]=Store.stamp(e.time())+"\n"+e.title()+"\n"+detail.substring(0,Math.min(55,detail.length()));
+            if (e.clip()!=null && staged.contains(e.clip().file().getName())) {
+                checked[i]=true;
+                preselected++;
+            }
         }
-        if (all.isEmpty()) { templates(new ArrayList<>()); return; }
-        new AlertDialog.Builder(a).setTitle("仅勾选与本次有关的记录")
+        String title=preselected>0?"已预选 "+preselected+" 项 · 仅勾选与本次有关的记录":"仅勾选与本次有关的记录";
+        AlertDialog.Builder builder=new AlertDialog.Builder(a).setTitle(title)
             .setMultiChoiceItems(labels,checked,(d,i,on)->checked[i]=on)
             .setNegativeButton("取消",null).setPositiveButton("选择范本",(d,k)->{
                 List<Entry> selected=new ArrayList<>();
                 for (int i=all.size()-1;i>=0;i--) if (checked[i]) selected.add(all.get(i));
                 templates(selected);
-            }).show();
+            });
+        if (preselected>0) builder.setNeutralButton("清空预选",(d,k)->{
+            store.clearStaged();
+            choose();
+        });
+        builder.show();
     }
 
     private void templates(List<Entry> entries) {
